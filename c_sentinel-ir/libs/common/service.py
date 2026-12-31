@@ -25,6 +25,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from common.client_address import TrustedProxies
 from common.config import Settings, load_settings
 from common.error_handlers import install_error_handlers
+from common.event_sender import build_event_sender
 from common.health import DatabaseCheck, build_health_router
 from common.logging import configure_logging
 from common.middleware import CorrelationIdMiddleware, SecurityEventMiddleware
@@ -38,6 +39,7 @@ def create_service_app(
     settings: Settings | None = None,
     on_startup: Callable[[], None] | None = None,
     on_shutdown: Callable[[], None] | None = None,
+    emits_events: bool = True,
 ) -> FastAPI:
     """
     Purpose: build the fully-wired application shell a service starts from, so
@@ -54,6 +56,9 @@ def create_service_app(
              on_startup / on_shutdown - optional extra lifespan hooks the
                                         service runs after registration and
                                         before deregistration.
+             emits_events - False only for soc-service, which receives the
+                            events: reporting each delivery as a new event
+                            would never end.
     Output:  a FastAPI app. The caller mounts its routers and nothing else.
     """
     resolved = settings or load_settings(service_name)
@@ -62,6 +67,9 @@ def create_service_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         """Register with Consul on the way up, deregister on the way down."""
+        sender = build_event_sender(resolved) if emits_events else None
+        if sender is not None:
+            sender.start()
         register_service(resolved)
         if on_startup is not None:
             on_startup()
@@ -71,6 +79,8 @@ def create_service_app(
             if on_shutdown is not None:
                 on_shutdown()
             deregister_service(resolved)
+            if sender is not None:
+                sender.stop()
 
     app = FastAPI(
         title=f"Sentinel-IR {service_name}",
@@ -84,7 +94,8 @@ def create_service_app(
     # Order matters: CorrelationIdMiddleware must run first so the id is bound
     # before SecurityEventMiddleware builds any event. Starlette runs the
     # last-added middleware outermost, so it is added last.
-    app.add_middleware(SecurityEventMiddleware, service_name=resolved.service_name)
+    if emits_events:
+        app.add_middleware(SecurityEventMiddleware, service_name=resolved.service_name)
     app.add_middleware(CorrelationIdMiddleware)
 
     install_error_handlers(app)

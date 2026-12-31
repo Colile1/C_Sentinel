@@ -77,6 +77,17 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Where security events go besides stdout, read by libs/common/event_sender.py.
+    event_sink_url: str = Field(
+        default="", description="soc-service's address. Empty sends events nowhere."
+    )
+    event_ingest_token: str = Field(
+        default="", description="The secret soc-service requires from an event sender."
+    )
+    event_queue_size: int = Field(
+        default=2000, ge=1, description="Events held while soc-service is unreachable."
+    )
+
     # Bootstrap admin — only auth-service reads these. A fresh auth_db has no
     # accounts, and `POST /auth/users` needs an admin token, so without a seeded
     # first admin the system cannot create its first user. auth-service creates
