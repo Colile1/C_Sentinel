@@ -85,6 +85,20 @@ const state = {
   eventFilter: {},
 };
 
+const isPublic = () => Boolean(state.config && state.config.publicMode);
+const canOpen = (screen) => !isPublic() || state.config.screens.includes(screen);
+const toolUrl = (name) => ((state.config && state.config.tools.find((t) => t.name === name)) || {}).url;
+
+/** A button-shaped link to one of the stack's own tools, or nothing when this
+ *  console has none (the public demo). */
+function toolLink(name, label) {
+  const url = toolUrl(name);
+  return url ? `<a class="btn btn-text" href="${esc(url)}" target="_blank" rel="noopener">${icon('open_in_new')}${esc(label)}</a>` : '';
+}
+
+// The public demo runs on a free server that sleeps when nobody uses it.
+const SLOW_AFTER_MS = 4000;
+
 let busyCount = 0;
 function busy(on) {
   busyCount = Math.max(0, busyCount + (on ? 1 : -1));
@@ -94,6 +108,9 @@ function busy(on) {
 async function request(url, { method = 'GET', body, headers = {} } = {}) {
   busy(true);
   const started = performance.now();
+  const slow = setTimeout(() => {
+    if (isPublic()) snackbar('Still working. The free server and database may be waking up.');
+  }, SLOW_AFTER_MS);
   try {
     const response = await fetch(url, {
       method,
@@ -107,6 +124,7 @@ async function request(url, { method = 'GET', body, headers = {} } = {}) {
   } catch (error) {
     return { ok: false, status: 0, data: { message: `The console server did not answer (${error.message}).` }, headers: new Headers(), ms: 0 };
   } finally {
+    clearTimeout(slow);
     busy(false);
   }
 }
@@ -136,7 +154,7 @@ async function gw(path, { method = 'GET', body, auth = true } = {}) {
     signOut(false);
     snackbar('Your session ended (token expired or rejected). Sign in again.', 'Sign in', () => signInDialog());
   }
-  if (result.status === 429) snackbar('Rate limited by the gateway (60 requests a minute). Wait a moment and retry.');
+  if (result.status === 429) snackbar('The gateway refused this: too many requests in a minute. Wait a moment and try again.');
   return result;
 }
 
@@ -304,7 +322,12 @@ function correlationNote(result) {
 
 /* ======================================================== 4. session == */
 
-function isAdmin() { return state.session && state.session.role === 'admin'; }
+// These mirror libs/common/permissions.py, so a button the services would
+// refuse is not shown. The services still make the decision.
+const hasRole = (...roles) => Boolean(state.session) && roles.includes(state.session.role);
+const isAdmin = () => hasRole('admin');
+const canEditAssets = () => hasRole('admin', 'analyst');
+const canChangeIncident = (incident) => !hasRole('guest') || incident.reported_by === state.session.username;
 
 function saveSession(session) {
   state.session = session;
@@ -390,7 +413,7 @@ function needsSession(el, what) {
 
 async function renderOverview(el) {
   el.innerHTML = `
-    <p class="page-intro">One place to run Sentinel-IR. Phase 1 is the incident-reporting business (Incidents, Assets, Users) behind the Kong gateway. Phase 2 is the security layer built from its event stream: detection rules, the Neo4j knowledge graph, and GraphRAG answers with their evidence.</p>
+    <p class="page-intro">One place to run Sentinel-IR. The business side is incident reporting (Incidents, Assets, Users) behind the Kong gateway. The security side is built from its event stream: detection rules, the Neo4j knowledge graph, and GraphRAG answers with their evidence.</p>
     <div class="grid grid-4" id="ov-stats">${['Open incidents', 'Assets', 'Open alerts', 'Captured events'].map((l) => `
       <div class="card stat"><div class="stat-value">…</div><div class="stat-label">${l}</div></div>`).join('')}</div>
 
@@ -475,8 +498,9 @@ function setStatusPill(status) {
   const dot = $('#status-dot');
   dot.className = 'health-dot';
   if (!status) { $('#status-text').textContent = 'Console offline'; dot.classList.add('down'); return; }
-  $('#status-text').textContent = `${status.up}/${status.total} up`;
-  dot.classList.add(status.up === status.total ? 'up' : 'down');
+  const allUp = status.up === status.total;
+  $('#status-text').textContent = isPublic() ? (allUp ? 'Ready' : 'Graph asleep') : `${status.up}/${status.total} up`;
+  dot.classList.add(allUp ? 'up' : 'down');
 }
 
 /* ---------- Incidents ---------- */
@@ -538,7 +562,7 @@ async function renderIncidents(el) {
         <div class="row">${sevTag(i.severity)} ${statusTag(i.status)}</div>
         <p style="margin:0;white-space:pre-wrap">${esc(i.description)}</p>
         ${kv([['Asset', `${esc(i.asset_name_snapshot || '-')} <span class="muted">(#${i.asset_id})</span>`], ['Reported by', esc(i.reported_by)], ['Created', fmtTime(i.created_at)], ['Updated', fmtTime(i.updated_at)]])}
-        <div class="card outlined stack">
+        ${canChangeIncident(i) ? `<div class="card outlined stack">
           <div class="title-small">Severity</div>
           <div class="segmented" id="sev-seg">${SEVERITIES.map((s) => `<button data-sev="${s}" class="${s === i.severity ? 'selected' : ''}">${s}</button>`).join('')}</div>
           <div class="body-small muted">PATCH /incidents/${i.id}/severity. Moving to HIGH or CRITICAL emits INCIDENT_ESCALATED.</div>
@@ -550,7 +574,7 @@ async function renderIncidents(el) {
         <div class="row">
           <button class="btn btn-tonal" id="inc-edit">${icon('edit')}Edit details</button>
           ${isAdmin() ? `<button class="btn btn-danger-text" id="inc-del">${icon('delete')}Delete</button>` : ''}
-        </div>
+        </div>` : `<div class="banner info">${icon('info')}<div class="grow">A guest can change only the incidents they raised.</div></div>`}
         ${correlationNote(lastResult)}`,
     });
     const apply = async (path, method, body, message) => {
@@ -564,6 +588,7 @@ async function renderIncidents(el) {
     };
     $$('[data-sev]', host).forEach((b) => { b.onclick = () => b.dataset.sev !== i.severity && apply(`incidents/${id}/severity`, 'PATCH', { severity: b.dataset.sev }, `Severity set to ${b.dataset.sev}.`); });
     $$('[data-st]', host).forEach((b) => { b.onclick = () => b.dataset.st !== i.status && apply(`incidents/${id}`, 'PUT', { status: b.dataset.st }, `Status set to ${b.dataset.st}.`); });
+    if (!canChangeIncident(i)) return;
     $('#inc-edit', host).onclick = () => formDialog({
       title: `Edit incident #${id}`, iconName: 'edit',
       fields: [
@@ -601,13 +626,12 @@ async function renderIncidents(el) {
     if (!assets.length) { snackbar('No assets registered yet. Seed the demo data from Operations first.'); return; }
     formDialog({
       title: 'Raise an incident', iconName: 'report',
-      intro: 'incident-service looks the asset up in asset-service at creation time. If asset-service is down, the circuit breaker lets the incident be created with a degraded asset summary.',
+      intro: 'You are recorded as the reporter. incident-service looks the asset up in asset-service at creation time. If asset-service is down, the circuit breaker lets the incident be created with a degraded asset summary.',
       fields: [
         { name: 'title', label: 'Title', required: true, span: true },
         { name: 'description', label: 'Description', type: 'textarea', required: true, span: true },
         { name: 'severity', label: 'Severity', type: 'select', options: SEVERITIES, value: 'MEDIUM' },
         { name: 'asset_id', label: 'Asset', type: 'select', options: assets.map((a) => ({ value: a.id, label: `${a.name} (${a.criticality})` })) },
-        { name: 'reported_by', label: 'Reported by', required: true, value: state.session.username, span: true },
       ],
       submitLabel: 'Raise incident',
       onSubmit: async (v) => {
@@ -629,13 +653,13 @@ async function renderAssets(el) {
   if (needsSession(el, 'assets')) return;
   const view = { type: '', search: '' };
   el.innerHTML = `
-    <p class="page-intro">The organisational asset register. Reading a CRITICAL asset emits an <span class="mono">ASSET_ACCESSED</span> security event. Registering, editing and removing assets need the admin role.</p>
+    <p class="page-intro">The organisational asset register. Reading a CRITICAL asset emits an <span class="mono">ASSET_ACCESSED</span> security event. An analyst can register and edit assets; only an admin can remove one.</p>
     <div class="section-head">
       <div class="row">
         <label class="search">${icon('search')}<input id="as-search" placeholder="Search name, owner, location" aria-label="Search assets"></label>
         <div class="row" id="as-types"></div>
       </div>
-      ${isAdmin() ? `<button class="btn btn-filled" id="as-new">${icon('add')}Register asset</button>` : ''}
+      ${canEditAssets() ? `<button class="btn btn-filled" id="as-new">${icon('add')}Register asset</button>` : ''}
     </div>
     <div id="as-table"><div class="progress"></div></div>`;
 
@@ -666,7 +690,7 @@ async function renderAssets(el) {
             <td>${sevTag(a.criticality)}</td><td>${esc(a.owner)}</td><td>${esc(a.location)}</td>
             <td class="num">${incidents.filter((i) => i.asset_id === a.id).length}</td>
           </tr>`).join('')}</tbody></table></div>`
-      : emptyState('dns', 'No assets match', isAdmin() ? 'Register one, or seed the demo data from Operations.' : 'Ask an admin to register assets.');
+      : emptyState('dns', 'No assets match', canEditAssets() ? 'Register one, or seed the demo data from Operations.' : 'Ask an analyst or admin to register assets.');
     $$('tr[data-id]', el).forEach((tr) => { tr.onclick = () => openAsset(Number(tr.dataset.id)); });
   }
 
@@ -693,10 +717,10 @@ async function renderAssets(el) {
         ${a.criticality === 'CRITICAL' ? `<div class="banner info">${icon('visibility')}<div class="grow">Opening this CRITICAL asset emitted an ASSET_ACCESSED event.</div></div>` : ''}
         <div class="title-small">Incidents on this asset (${related.length})</div>
         ${related.length ? `<div class="list">${related.map((i) => `<div class="list-item">${icon('report')}<div><div class="title-small">#${i.id} ${esc(i.title)}</div><div class="row" style="margin-top:4px">${sevTag(i.severity)} ${statusTag(i.status)}</div></div></div>`).join('')}</div>` : '<div class="muted">None.</div>'}
-        ${isAdmin() ? `<div class="row"><button class="btn btn-tonal" id="as-edit">${icon('edit')}Edit</button><button class="btn btn-danger-text" id="as-del">${icon('delete')}Remove</button></div>` : ''}
+        ${canEditAssets() ? `<div class="row"><button class="btn btn-tonal" id="as-edit">${icon('edit')}Edit</button>${isAdmin() ? `<button class="btn btn-danger-text" id="as-del">${icon('delete')}Remove</button>` : ''}</div>` : ''}
         ${correlationNote(r)}`,
     });
-    if (!isAdmin()) return;
+    if (!canEditAssets()) return;
     $('#as-edit', host).onclick = () => formDialog({
       title: `Edit ${a.name}`, iconName: 'edit', fields: assetFields(a), submitLabel: 'Save',
       onSubmit: async (v) => {
@@ -707,7 +731,7 @@ async function renderAssets(el) {
         return null;
       },
     });
-    $('#as-del', host).onclick = async () => {
+    if (isAdmin()) $('#as-del', host).onclick = async () => {
       if (!(await confirmDialog({ title: `Remove ${a.name}?`, message: 'The asset is removed from the register. Existing incidents keep their stored asset name.', confirmLabel: 'Remove', danger: true }))) return;
       const res = await gw(`assets/${id}`, { method: 'DELETE' });
       if (!res.ok) { snackbar(errorText(res)); return; }
@@ -761,7 +785,7 @@ async function renderUsers(el) {
     title: 'Create a user', iconName: 'person_add',
     fields: [
       { name: 'username', label: 'Username', required: true },
-      { name: 'role', label: 'Role', type: 'select', options: ['analyst', 'admin'], value: 'analyst' },
+      { name: 'role', label: 'Role', type: 'select', options: ['guest', 'analyst', 'admin'], value: 'analyst' },
       { name: 'email', label: 'Email', type: 'email', required: true, span: true },
       { name: 'password', label: 'Password', type: 'password', required: true, min: 8, span: true, hint: 'auth-service rejects short passwords with 422.', autocomplete: 'new-password' },
     ],
@@ -786,7 +810,7 @@ async function renderUsers(el) {
  */
 const DEMO_GUIDES = {
   phase1: {
-    title: 'Phase 1 · the microservices platform',
+    title: 'The microservices platform',
     steps: [
       { title: 'Before recording', points: ['Run start.bat and wait for "all green", then console.bat.', 'Camera on for identification.', 'Sign in as the bootstrap admin.', 'Aim for 8 to 10 minutes.'],
         go: [['overview', 'Overview']], files: [], cmd: 'start.bat && console.bat' },
@@ -805,7 +829,7 @@ const DEMO_GUIDES = {
     ],
   },
   phase2: {
-    title: 'Phase 2 · SOC, knowledge graph and GraphRAG',
+    title: 'SOC, knowledge graph and GraphRAG',
     steps: [
       { title: 'Before recording', points: ['start.bat loads the graph from the committed attack capture.', 'Have the Neo4j Browser ready (user neo4j, password from deploy/.env).'],
         go: [['overview', 'Overview'], ['graph', 'Knowledge graph']], files: ['kg/model/graph_model.md'], cmd: 'python -m kg.loader.main --file docs/evidence/step15-attack-events.jsonl' },
@@ -835,8 +859,8 @@ function renderDemo(el) {
       <p class="page-intro">Both demo scripts as checklists you can record from. Each step says what to show, jumps to the console screen that shows it, names the files to have open in your editor, and keeps the terminal command the script uses. Ticks are remembered in this browser.</p>
       <div class="section-head" style="margin-top:0">
         <div class="segmented" id="demo-phase">
-          <button data-phase="phase1" class="${view.phase === 'phase1' ? 'selected' : ''}">${icon('lan', 'icon-sm')}Phase 1</button>
-          <button data-phase="phase2" class="${view.phase === 'phase2' ? 'selected' : ''}">${icon('security', 'icon-sm')}Phase 2</button>
+          <button data-phase="phase1" class="${view.phase === 'phase1' ? 'selected' : ''}">${icon('lan', 'icon-sm')}Platform</button>
+          <button data-phase="phase2" class="${view.phase === 'phase2' ? 'selected' : ''}">${icon('security', 'icon-sm')}Security</button>
         </div>
         <div class="row"><span class="tag ${doneCount === guide.steps.length ? 'ok' : 'info'}">${doneCount} of ${guide.steps.length} done</span>
           <button class="btn btn-text" id="demo-reset">${icon('restart_alt')}Reset</button></div>
@@ -880,7 +904,7 @@ function renderDemo(el) {
 
 async function renderPlatform(el) {
   el.innerHTML = `
-    <p class="page-intro">The microservices platform underneath the business screens: the Kong gateway enforcing authentication and rate limits, the Consul registry, one container per service, and one database per service. Every check here is one section of the Phase 1 demo script.</p>
+    <p class="page-intro">The microservices platform underneath the business screens: the Kong gateway enforcing authentication and rate limits, the Consul registry, one container per service, and one database per service.</p>
 
     <div class="section" style="margin-top:0">
       <div class="section-head"><h2 class="title-large">Gateway enforcement</h2></div>
@@ -888,7 +912,7 @@ async function renderPlatform(el) {
         ${[
           ['no-token', 'lock', 'Call without a token', 'GET /incidents with no Authorization header. Kong refuses it with 401 before any service is reached.'],
           ['bad-login', 'password', 'Log in with a wrong password', 'The login route is the one route with no JWT check, so this 401 comes from auth-service and emits AUTH_FAILED.'],
-          ['burst', 'speed', 'Burst past the rate limit', '65 concurrent wrong logins. The limit is 60 a minute, so the tail turns 429. The console\'s own gateway calls are refused for up to a minute afterwards.'],
+          ['burst', 'speed', 'Burst past the rate limit', '65 wrong logins at once. Sign-in is limited to 20 a minute, so the rest turn 429. You cannot sign in for up to a minute afterwards.'],
         ].map(([kind, glyph, title, text]) => `
           <div class="card outlined stack">
             <div class="card-head" style="margin:0">${icon(glyph)}<div class="title-medium">${title}</div></div>
@@ -902,7 +926,7 @@ async function renderPlatform(el) {
     <div class="section">
       <div class="section-head"><h2 class="title-large">Service registry</h2>
         <div class="row"><button class="btn btn-text" id="pf-reg-refresh">${icon('refresh')}Refresh</button>
-          <a class="btn btn-text" href="${esc(state.config ? state.config.tools.find((t) => t.name === 'Consul registry').url : '#')}" target="_blank" rel="noopener">${icon('open_in_new')}Consul UI</a></div></div>
+          ${toolLink('Consul registry', 'Consul UI')}</div></div>
       <div id="pf-registry"><div class="progress"></div></div>
     </div>
 
@@ -1019,7 +1043,7 @@ function sourceToggle(id, value, withNormal = false) {
   const sources = [
     ['capture', 'inventory_2', 'Captured attack'],
     ...(withNormal ? [['normal', 'verified_user', 'Normal workflow']] : []),
-    ['live', 'sensors', 'Live stack logs'],
+    ...(isPublic() ? [] : [['live', 'sensors', 'Live stack logs']]),
   ];
   return `<div class="segmented" id="${id}" role="group" aria-label="Event source">
     ${sources.map(([key, glyph, label]) => `<button data-src="${key}" class="${value === key ? 'selected' : ''}">${icon(glyph, 'icon-sm')}${label}</button>`).join('')}
@@ -1030,7 +1054,7 @@ async function renderEvents(el) {
   const filter = { source: 'capture', eventType: '', service: '', user: '', correlationId: '', ...state.eventFilter };
   state.eventFilter = {};
   el.innerHTML = `
-    <p class="page-intro">The security event stream the SOC collector reads: one structured event per request, auth decision and inter-service call, in the schema Phase 2 consumes. <b>Captured attack</b> is the committed file <span class="mono">docs/evidence/step15-attack-events.jsonl</span> and needs no Docker. <b>Normal workflow</b> is <span class="mono">step12-correlated-logs.jsonl</span>, an ordinary business workflow the rules should stay quiet on. <b>Live stack logs</b> reads <span class="mono">docker compose logs</span>.</p>
+    <p class="page-intro">The security events the detection rules read: one for each request, sign-in decision and call between services. <b>Captured attack</b> is a recorded attack on a test copy. <b>Normal workflow</b> is an ordinary day's work, on which the rules should stay quiet.${isPublic() ? '' : ' <b>Live stack logs</b> reads the running containers.'}</p>
     <div class="section-head">
       ${sourceToggle('ev-src', filter.source, true)}
       <div class="row">
@@ -1101,7 +1125,7 @@ async function renderEvents(el) {
 async function renderAlerts(el) {
   const view = { source: 'capture', status: '' };
   el.innerHTML = `
-    <p class="page-intro">Detection rules read the collected events and raise alerts in the specification's alert schema. Run detection, review the rule catalogue, and work each alert from OPEN to ACKNOWLEDGED to CLOSED. The alert list is served by the alert service's own <span class="mono">/api/v1/alerts</span> API.</p>
+    <p class="page-intro">Detection rules read the collected events and raise alerts. Run detection, review the rule catalogue, and work each alert from OPEN to ACKNOWLEDGED to CLOSED.${isPublic() ? ' Your alerts are your own: other visitors cannot see or change them.' : ''}</p>
     <div class="card elevated stack">
       <div class="card-head" style="margin:0">${icon('play_circle')}<div class="title-medium" style="flex:1">Run detection</div></div>
       <div class="row spread">
@@ -1248,17 +1272,17 @@ function rowsTable(rows) {
 
 async function renderGraph(el) {
   el.innerHTML = `
-    <p class="page-intro">The Neo4j knowledge graph joins the application topology, the collected events and alerts, and MITRE ATT&amp;CK threat knowledge. Reload it from an event source, see what it holds, and run the five demonstrated Cypher queries.</p>
+    <p class="page-intro">The Neo4j knowledge graph joins the application topology, the collected events and alerts, and MITRE ATT&amp;CK threat knowledge. See what it holds, follow one alert through it, and run the ready-made queries.</p>
     <div class="grid grid-2">
       <div class="card elevated stack" id="g-summary"><div class="progress"></div></div>
-      <div class="card elevated stack">
+      ${isPublic() ? '' : `<div class="card elevated stack">
         <div class="card-head" style="margin:0">${icon('upload')}<div class="title-medium">Load the graph</div></div>
         <div class="body-small muted">Runs <span class="mono">python -m kg.loader.main</span>: schema, then topology, events and alerts, then security knowledge. Every write is a MERGE, so a reload is safe.</div>
         ${sourceToggle('g-src', 'capture')}
         <label class="switch"><input type="checkbox" id="g-dry"> Dry run (count writes, no Neo4j needed)</label>
         <div><button class="btn btn-filled" id="g-load">${icon('upload')}Load</button></div>
         <div id="g-load-out"></div>
-      </div>
+      </div>`}
     </div>
     <div class="section">
       <div class="section-head"><h2 class="title-large">Alert neighbourhood</h2>
@@ -1268,7 +1292,7 @@ async function renderGraph(el) {
       <div id="g-nb-detail" class="section"></div>
     </div>
     <div class="section">
-      <div class="section-head"><h2 class="title-large">Demonstrated queries</h2></div>
+      <div class="section-head"><h2 class="title-large">Ready-made queries</h2></div>
       <div class="grid grid-auto" id="g-queries"></div>
       <div id="g-run" class="section"></div>
     </div>`;
@@ -1282,7 +1306,7 @@ async function renderGraph(el) {
     if (!select.isConnected) return;
     if (!alerts || !alerts.length) {
       select.innerHTML = '<option>No alerts in the graph</option>';
-      $('#g-nb').innerHTML = emptyState('hub', alerts ? 'The graph holds no alert yet' : 'Neo4j is not reachable', alerts ? 'Load the graph above.' : 'Start the stack, then reload this screen.');
+      $('#g-nb').innerHTML = emptyState('hub', alerts ? 'The graph holds no alert yet' : 'The knowledge graph is not answering', isPublic() ? 'Please try again in a few minutes.' : alerts ? 'Load the graph above.' : 'Start the stack, then reload this screen.');
       return;
     }
     const preferred = alerts.find((a) => a.ruleName === 'Multiple Failed Logins') || alerts[0];
@@ -1322,7 +1346,6 @@ async function renderGraph(el) {
   async function loadSummary() {
     const box = $('#g-summary');
     const r = await api('/console/api/graph/summary');
-    const browser = state.config ? `${state.config.tools.find((t) => t.name === 'Neo4j Browser').url}` : '#';
     if (!r.ok) {
       box.innerHTML = `<div class="card-head" style="margin:0">${icon('hub')}<div class="title-medium">Graph contents</div></div>${errorBanner(errorText(r), 'g-retry')}`;
       $('#g-retry').onclick = loadSummary;
@@ -1334,8 +1357,8 @@ async function renderGraph(el) {
     const total = d.labels.reduce((s, l) => s + l.count, 0);
     box.innerHTML = `
       <div class="card-head" style="margin:0">${icon('hub')}<div class="title-medium" style="flex:1">Graph contents</div>
-        <a class="btn btn-text" href="${esc(browser)}" target="_blank" rel="noopener">${icon('open_in_new')}Neo4j Browser</a></div>
-      <div class="row"><span class="tag info">${total} nodes</span><span class="tag info">${d.relationships} relationships</span><span class="tag">${d.labels.length} labels</span></div>
+        ${toolLink('Neo4j Browser', 'Neo4j Browser')}</div>
+      <div class="row"><span class="tag info">${total} nodes</span><span class="tag info">${d.relationships} relationships</span><span class="tag">${d.labels.length} labels</span>${d.loadedAt ? `<span class="body-small muted">Last loaded ${fmtTime(d.loadedAt)}</span>` : ''}</div>
       <div>${d.labels.map((l) => `<div class="bar-row"><span class="body-small">${esc(l.label)}</span><div class="bar-track"><div class="bar-fill" style="width:${(l.count / max) * 100}%"></div></div><span class="body-small num" style="text-align:right">${l.count}</span></div>`).join('') || '<div class="muted">The graph is empty. Load it.</div>'}</div>`;
   }
 
@@ -1382,8 +1405,8 @@ async function renderGraph(el) {
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  $$('#g-src button').forEach((b) => { b.onclick = () => { $$('#g-src button').forEach((x) => x.classList.toggle('selected', x === b)); loadSource = b.dataset.src; }; });
-  $('#g-load').onclick = async () => {
+  if (!isPublic()) $$('#g-src button').forEach((b) => { b.onclick = () => { $$('#g-src button').forEach((x) => x.classList.toggle('selected', x === b)); loadSource = b.dataset.src; }; });
+  if (!isPublic()) $('#g-load').onclick = async () => {
     const out = $('#g-load-out');
     out.innerHTML = '<div class="row"><span class="spinner"></span>Loading…</div>';
     const r = await api('/console/api/graph/load', { method: 'POST', body: { source: loadSource, dry_run: $('#g-dry').checked } });
@@ -1418,10 +1441,10 @@ const clip = (text, n) => (text.length > n ? `${text.slice(0, n - 1)}…` : text
  * One column per step, nodes evenly spaced, links as curves, and each gap
  * named once by its relationship type instead of a label on every line. Only
  * the last gap mixes types, so only its links are labelled individually.
- * Deterministic, so the same graph always draws the same picture - which
- * matters on a recording.
+ * Deterministic, so the same graph always draws the same picture. Without a
+ * `selectedId` it is only a picture: nothing in it can be clicked.
  */
-function neighbourhoodSvg(data, selectedId) {
+function neighbourhoodSvg(data, selectedId = null) {
   const COLUMN_OF = { User: 0, Event: 1, Incident: 1, Alert: 2, Threat: 3 };
   const X = [70, 255, 450, 640, 800];
   const ROW = 66; const TOP = 70; const R = 14;
@@ -1478,7 +1501,7 @@ function neighbourhoodSvg(data, selectedId) {
     const tx = right ? p.x + r + 8 : p.x;
     const ty = right ? p.y - 2 : p.y + r + 13;
     const anchor = right ? 'start' : 'middle';
-    return `<g class="node${n.id === selectedId ? ' selected' : ''}" data-node="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.label)} ${esc(n.caption)}">
+    return `<g class="node${n.id === selectedId ? ' selected' : ''}" data-node="${esc(n.id)}" ${selectedId ? 'tabindex="0" role="button"' : 'role="img"'} aria-label="${esc(n.label)} ${esc(n.caption)}">
       <title>${esc(n.label)}: ${esc(n.caption)}</title>
       <circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${nodeColour(n.label)}"/>
       <text class="node-label" x="${tx}" y="${ty}" text-anchor="${anchor}">${esc(n.label)}</text>
@@ -1489,21 +1512,28 @@ function neighbourhoodSvg(data, selectedId) {
   return `<div class="graph-wrap">
     <div class="graph-scroll"><svg class="graph-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Graph neighbourhood of the selected alert">${links}${nodes}</svg></div>
     <div class="legend">${labels.map((l) => `<span class="legend-item"><span class="legend-swatch" style="background:${nodeColour(l)}"></span>${esc(l)}</span>`).join('')}
-      <span class="legend-item">${data.nodes.length} nodes · ${data.links.length} relationships · click a node for its properties</span></div>
+      <span class="legend-item">${data.nodes.length} nodes · ${data.links.length} relationships${selectedId ? ' · click a node for its properties' : ''}</span></div>
   </div>`;
 }
 
 /* ---------- Ask GraphRAG ---------- */
 
+/** Who wrote an answer, and whether the graph supports it. */
+function answerTags(answer) {
+  const byAi = answer.method.includes('LLM');
+  return `<span class="tag" title="${esc(answer.method)}">${byAi ? 'answered by AI' : 'answered by template'}</span>
+    ${answer.grounded ? '<span class="tag ok">grounded in graph evidence</span>' : '<span class="tag warn">not grounded: the graph holds nothing for this</span>'}`;
+}
+
 async function renderAsk(el) {
   el.innerHTML = `
-    <p class="page-intro">Ask a security question in plain English. The retriever classifies the question, runs one Cypher query over the knowledge graph, and the answer is built only from what that query returned. All four evidence parts are shown below every answer. If the graph does not know, the answer says so.</p>
+    <p class="page-intro">Ask a security question in plain English. The question is matched to one query over the knowledge graph, and the answer uses only what that query returned. The evidence is shown below every answer. If the graph does not know, the answer says so.</p>
     <div class="card elevated stack">
       <form id="ask-form" class="stack">
         <div class="field"><label for="ask-q">Question</label>
-          <textarea id="ask-q" style="min-height:72px" placeholder="Why was alert alt-… created and what should be done?" required></textarea></div>
+          <textarea id="ask-q" style="min-height:72px" placeholder="Which users are linked to high severity alerts?" maxlength="300" required></textarea></div>
         <div class="row spread">
-          <label class="switch" title="Uses the Gemini API when a key is configured, and falls back to the template generator otherwise"><input type="checkbox" id="ask-llm"> Phrase with LLM (optional)</label>
+          ${isPublic() && !state.config.aiAvailable ? '<span></span>' : `<label class="switch"><input type="checkbox" id="ask-llm"> Phrase with AI. Sends the question and its evidence to Google Gemini.</label>`}
           <button class="btn btn-filled" id="ask-go">${icon('send')}Ask</button>
         </div>
       </form>
@@ -1526,8 +1556,8 @@ async function renderAsk(el) {
       'Which users are linked to high severity alerts?',
       'What is the impact if asset-service fails?',
     ].filter(Boolean);
-    // The two refusals from the Phase 2 demo script: one the retriever does
-    // not understand, and one it understands but the graph holds nothing for.
+    // Two refusals: one question the retriever does not understand, and one
+    // it understands but the graph holds nothing for.
     const refusals = [
       'What is the weather in Potchefstroom?',
       'Why was alert alt-ffffffffffff created?',
@@ -1536,7 +1566,7 @@ async function renderAsk(el) {
     $('#ask-suggest').innerHTML = chips(suggestions, 'lightbulb')
       + `<div class="label-small muted" style="flex-basis:100%;margin-top:8px">Questions the graph cannot answer, which it refuses rather than guesses</div>`
       + chips(refusals, 'block')
-      + (alerts ? '' : `<span class="body-small muted">Neo4j is not reachable, so answers are unavailable until the stack is up.</span>`);
+      + (alerts ? '' : `<span class="body-small muted">The knowledge graph is not answering, so questions cannot be answered yet.</span>`);
     $$('#ask-suggest .chip').forEach((c) => { c.onclick = () => { textarea.value = c.dataset.question; $('#ask-form').requestSubmit(); }; });
   })();
 
@@ -1546,7 +1576,7 @@ async function renderAsk(el) {
     if (!question) return;
     const out = $('#ask-out');
     out.innerHTML = '<div class="card stack"><div class="row"><span class="spinner"></span>Retrieving evidence from the graph…</div></div>';
-    const r = await api('/console/api/graph/rag/ask', { method: 'POST', body: { question, use_llm: $('#ask-llm').checked } });
+    const r = await api('/console/api/graph/rag/ask', { method: 'POST', body: { question, use_llm: Boolean($('#ask-llm') && $('#ask-llm').checked) } });
     if (!r.ok) { out.innerHTML = errorBanner(errorText(r)); return; }
     state.askHistory.unshift({ question, at: new Date().toISOString(), result: r.data });
     drawAnswer(r.data);
@@ -1557,7 +1587,7 @@ async function renderAsk(el) {
     const ev = a.evidence;
     $('#ask-out').innerHTML = `
       <div class="stack">
-        <div class="row"><span class="tag info">intent: ${esc(ev.intent)}</span><span class="tag">method: ${esc(a.method)}</span>${a.grounded ? '<span class="tag ok">grounded in graph evidence</span>' : '<span class="tag warn">not grounded: the graph holds nothing for this</span>'}</div>
+        <div class="row"><span class="tag info">intent: ${esc(ev.intent)}</span>${answerTags(a)}</div>
         <div class="answer">${esc(a.text)}</div>
         <div class="grid grid-2">
           <div class="card outlined stack"><div class="card-head" style="margin:0">${icon('scatter_plot')}<div class="title-medium">Retrieved nodes (${ev.nodes.length})</div></div>
@@ -1664,6 +1694,7 @@ function renderActivity(el) {
 /* ========================================================== 6. boot == */
 
 const ROUTES = {
+  start: { title: 'Investigate an attack', render: renderStart },
   overview: { title: 'Overview', render: renderOverview },
   demo: { title: 'Demo guide', render: renderDemo },
   platform: { title: 'Platform', render: renderPlatform },
@@ -1673,19 +1704,21 @@ const ROUTES = {
   events: { title: 'Security events', render: renderEvents },
   alerts: { title: 'Detection & alerts', render: renderAlerts },
   graph: { title: 'Knowledge graph', render: renderGraph },
-  ask: { title: 'Ask GraphRAG', render: renderAsk },
+  ask: { title: 'Ask a question', render: renderAsk },
   operations: { title: 'Operations', render: renderOperations },
   activity: { title: 'Request trace', render: renderActivity },
 };
 
 function route() {
-  const name = (location.hash.replace(/^#\/?/, '') || 'overview').split('?')[0];
-  const target = ROUTES[name] || ROUTES.overview;
+  const home = isPublic() ? state.config.screens[0] : 'overview';
+  const asked = location.hash.replace(/^#\/?/, '').split('?')[0];
+  const name = ROUTES[asked] && canOpen(asked) ? asked : home;
+  const target = ROUTES[name];
   closeOverlay();
   $('#drawer').classList.remove('open');
-  $$('.nav-item').forEach((a) => a.classList.toggle('active', a.dataset.route === (ROUTES[name] ? name : 'overview')));
+  $$('.nav-item').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
   $('#page-title').textContent = target.title;
-  document.title = `${target.title} · Sentinel-IR Console`;
+  document.title = `${target.title} · Sentinel-IR`;
   renderUserChip();
   const content = $('#content');
   content.innerHTML = '';
@@ -1701,6 +1734,15 @@ function applyTheme(theme) {
   else delete document.documentElement.dataset.theme;
   const dark = theme ? theme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   $('#theme-btn').innerHTML = icon(dark ? 'light_mode' : 'dark_mode');
+}
+
+/** Hide what the public demo does not have: screens, headings, sign-in. */
+function applyMode() {
+  $$('.nav-item').forEach((a) => a.classList.toggle('hidden', !canOpen(a.dataset.route)));
+  $$('.nav-group').forEach((group) => group.classList.toggle('hidden', !$('.nav-item:not(.hidden)', group)));
+  $$('[data-local-only]').forEach((node) => node.classList.toggle('hidden', isPublic()));
+  $$('[data-public-only]').forEach((node) => node.classList.toggle('hidden', !isPublic()));
+  $('#status-pill').setAttribute('href', isPublic() ? '#/start' : '#/overview');
 }
 
 async function boot() {
@@ -1722,6 +1764,7 @@ async function boot() {
 
   const config = await api('/console/api/config');
   state.config = config.ok ? config.data : null;
+  applyMode();
   route();
   refreshStatus();
   updateAlertBadge();

@@ -13,7 +13,8 @@ Three event sources, matching the CLIs' `--file` and default modes:
   normal    the committed capture of an ordinary workflow,
             docs/evidence/step12-correlated-logs.jsonl - the rules should stay
             quiet on it (Phase 2 demo script, section 2)
-  live      `docker compose logs` of the running stack
+  live      `docker compose logs` of the running stack; not offered in public
+            mode, where there is no stack and no reason to run docker
 
 Author: Colile
 """
@@ -27,12 +28,13 @@ from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from common.errors import ValidationError
 
 from soc.alert_service.dependencies import get_alert_store
+from soc.alert_service.store import AlertStore
 from soc.collector.main import collect as collect_events
 from soc.collector.store import EventStore
 from soc.rules.catalogue import all_rules, evaluate_all
@@ -64,6 +66,17 @@ class DetectionRequest(BaseModel):
     source: EventSource = EventSource.CAPTURE
 
 
+def refuse_live_in_public(request: Request, source: EventSource) -> None:
+    """
+    Purpose: keep the public demo away from the Docker command line.
+    Inputs:  request - reaches the console's mode. source - what was asked for.
+    Output:  None.
+    Raises:  `ValidationError` (422) for `live` in public mode.
+    """
+    if request.app.state.public_mode and source is EventSource.LIVE:
+        raise ValidationError("The public demo has no live events.", {"field": "source"})
+
+
 def collect(source: EventSource) -> EventStore:
     """
     Purpose: build a fresh event store from one source.
@@ -87,6 +100,7 @@ def collect(source: EventSource) -> EventStore:
 
 @router.get("/events", summary="Collected security events with facets")
 def list_events(
+    request: Request,
     source: Annotated[EventSource, Query()] = EventSource.CAPTURE,
     event_type: Annotated[str | None, Query(alias="eventType")] = None,
     service: Annotated[str | None, Query()] = None,
@@ -100,6 +114,7 @@ def list_events(
     Output:  {total, shown, facets: {eventType, serviceName}, events: [...]}
              with events newest first, in the published camelCase schema.
     """
+    refuse_live_in_public(request, source)
     events = collect(source).all_events()
     facets = {
         "eventType": Counter(event.event_type.value for event in events),
@@ -143,24 +158,29 @@ def rule_catalogue() -> list[dict[str, Any]]:
 
 
 @router.post("/detect", summary="Run every detection rule and store the alerts")
-def run_detection(request: DetectionRequest) -> dict[str, Any]:
+def run_detection(
+    request: Request,
+    run: DetectionRequest,
+    alert_store: Annotated[AlertStore, Depends(get_alert_store)],
+) -> dict[str, Any]:
     """
     Purpose: the SOC workflow's detection stage - collect, evaluate, store.
              The store is cleared first, so a re-run replaces the previous
              evaluation instead of duplicating it under fresh alert ids.
-    Inputs:  request - the event source.
+    Inputs:  run - the event source. alert_store - whose alerts to replace.
     Output:  the run summary plus the alerts raised, newest first.
     """
-    store = collect(request.source)
-    if request.source in _SOURCE_FILES:
+    refuse_live_in_public(request, run.source)
+    store = collect(run.source)
+    if run.source in _SOURCE_FILES:
         now = latest_event_time(store) or datetime.now(timezone.utc)
     else:
         now = datetime.now(timezone.utc)
     alerts = evaluate_all(store, now)
-    get_alert_store().clear()
-    stored = persist_alerts(alerts, store)
+    alert_store.clear()
+    stored = persist_alerts(alerts, store, alert_store)
     return {
-        "source": request.source.value,
+        "source": run.source.value,
         "eventsEvaluated": len(store),
         "evaluationMoment": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "alertsRaised": len(alerts),
@@ -171,7 +191,9 @@ def run_detection(request: DetectionRequest) -> dict[str, Any]:
 
 @router.get("/alerts/{alert_id}/events", summary="The events an alert cites")
 def alert_events(
+    request: Request,
     alert_id: str,
+    alert_store: Annotated[AlertStore, Depends(get_alert_store)],
     source: Annotated[EventSource, Query()] = EventSource.CAPTURE,
 ) -> list[dict[str, Any]]:
     """
@@ -180,7 +202,8 @@ def alert_events(
     Inputs:  alert_id - the alert; source - where its events were collected.
     Output:  the cited events in time order. 404 for an unknown alert.
     """
-    cited = set(get_alert_store().get(alert_id).related_events)
+    refuse_live_in_public(request, source)
+    cited = set(alert_store.get(alert_id).related_events)
     return [
         event.to_json_dict()
         for event in collect(source).all_events()

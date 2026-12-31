@@ -1,10 +1,9 @@
 """
 graph_api.py - the knowledge graph and GraphRAG screens' backend.
 
-Four things, each delegating to the module that already owns it:
+Three things, each delegating to the module that already owns it:
   - the six demonstrated Cypher queries    kg.cypher.queries + run_query
   - a per-label node count                 one read-only Cypher statement
-  - reloading the graph                    kg.loader.main.main, as its CLI runs
   - asking a question                      rag.generation.main.answer_question
 
 Every call checks Neo4j's Bolt port first (`bolt_reachable`), so with no graph
@@ -16,47 +15,40 @@ Author: Colile
 
 from __future__ import annotations
 
-import contextlib
-import io
 from dataclasses import asdict
 from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from common.errors import NotFoundError, ValidationError
 
 from kg.cypher.queries import QUERIES, get_query
 from kg.loader.connection import run_query
+from kg.loader.status import last_loaded
 from rag.generation.main import DEMO_QUESTION, _first_alert_id, answer_question
 from rag.retrieval.intent import INTENTS
 
-from console.settings import CAPTURED_EVENTS
+from console.ai_budget import AiBudget
 from console.stack_status import bolt_reachable
+from console.workspace import COOKIE_NAME
 
 router = APIRouter(prefix="/console/api/graph", tags=["graph"])
 
 _NEO4J_DOWN = {
     "error": "NEO4J_UNREACHABLE",
-    "message": "Neo4j is not reachable on NEO4J_URI. Start the stack (start.bat) "
-    "and load the graph, then try again.",
+    "message": "The knowledge graph is not answering. It may still be starting; "
+    "try again in a minute.",
     "details": {},
 }
-
-
-class LoadRequest(BaseModel):
-    """Body of a graph load: the event source, and whether to only count."""
-
-    source: str = "capture"
-    dry_run: bool = False
 
 
 class Question(BaseModel):
     """Body of a GraphRAG question."""
 
-    question: str
+    question: str = Field(max_length=300)
     use_llm: bool = False
 
 
@@ -78,7 +70,7 @@ def _plain(value: Any) -> Any:
     return str(value)
 
 
-def _require_graph() -> JSONResponse | None:
+def require_graph() -> JSONResponse | None:
     """
     Purpose: the shared Neo4j guard.
     Inputs:  none.
@@ -121,7 +113,7 @@ def run_named_query(key: str, request: Request) -> Any:
             raise ValidationError(
                 f"query {key!r} requires a non-empty {name!r}", {"parameter": name}
             )
-    if (down := _require_graph()) is not None:
+    if (down := require_graph()) is not None:
         return down
     return _plain(run_query(query.text(), **parameters))
 
@@ -131,13 +123,14 @@ def graph_summary() -> Any:
     """
     Purpose: how much the graph holds, by label, for the graph screen header.
     Inputs:  none.
-    Output:  {labels: [{label, count}], relationships: n, services: [...]} or
-             a 503.
+    Output:  {labels: [{label, count}], relationships: n, services: [...],
+             loadedAt: when the loader last ran, or null} or a 503.
     """
-    if (down := _require_graph()) is not None:
+    if (down := require_graph()) is not None:
         return down
     labels = run_query(
-        "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS count ORDER BY count DESC"
+        "MATCH (n) WHERE NOT n:GraphStatus "
+        "RETURN labels(n)[0] AS label, count(*) AS count ORDER BY count DESC"
     )
     relationships = run_query("MATCH ()-[r]->() RETURN count(r) AS count")
     services = run_query("MATCH (s:Service) RETURN s.name AS name ORDER BY name")
@@ -145,6 +138,7 @@ def graph_summary() -> Any:
         "labels": _plain(labels),
         "relationships": relationships[0]["count"] if relationships else 0,
         "services": [row["name"] for row in services],
+        "loadedAt": last_loaded(),
     }
 
 
@@ -157,7 +151,7 @@ def graph_alerts() -> Any:
     Inputs:  none.
     Output:  a JSON array of {alertId, ruleName, severity} or a 503.
     """
-    if (down := _require_graph()) is not None:
+    if (down := require_graph()) is not None:
         return down
     return _plain(run_query(
         "MATCH (a:Alert) RETURN a.alertId AS alertId, a.ruleName AS ruleName, "
@@ -214,7 +208,7 @@ def neighbourhood(alert_id: Annotated[str, Query(alias="alertId")] = "") -> Any:
     """
     if not alert_id.strip():
         raise ValidationError("an alertId is required", {"parameter": "alertId"})
-    if (down := _require_graph()) is not None:
+    if (down := require_graph()) is not None:
         return down
     rows = run_query(_NEIGHBOURHOOD, alertId=alert_id)
     if not rows:
@@ -232,28 +226,6 @@ def neighbourhood(alert_id: Annotated[str, Query(alias="alertId")] = "") -> Any:
     centre = next(n["id"] for n in nodes.values()
                   if n["label"] == "Alert" and n["properties"].get("alertId") == alert_id)
     return {"centre": centre, "nodes": list(nodes.values()), "links": links}
-
-
-@router.post("/load", summary="Reload the knowledge graph")
-def load_graph(request: LoadRequest) -> Any:
-    """
-    Purpose: run the graph loader exactly as `python -m kg.loader.main` does,
-             capturing what it prints.
-    Inputs:  request - source (capture or live) and dry_run.
-    Output:  {exitCode, output}. A dry run needs no Neo4j; a real load
-             returns a 503 first when the graph is down.
-    """
-    from kg.loader.main import main as loader_main
-
-    argv = ["--file", str(CAPTURED_EVENTS)] if request.source == "capture" else []
-    if request.dry_run:
-        argv.append("--dry-run")
-    elif (down := _require_graph()) is not None:
-        return down
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
-        exit_code = loader_main(argv)
-    return {"exitCode": exit_code, "output": buffer.getvalue()}
 
 
 @router.get("/rag/questions", summary="Supported GraphRAG question shapes")
@@ -274,7 +246,7 @@ def rag_demo_question() -> Any:
     Inputs:  none.
     Output:  {question} or a 503 when the graph is down or holds no alert.
     """
-    if (down := _require_graph()) is not None:
+    if (down := require_graph()) is not None:
         return down
     alert_id = _first_alert_id()
     if alert_id is None:
@@ -286,19 +258,33 @@ def rag_demo_question() -> Any:
     return {"question": DEMO_QUESTION.format(alert_id=alert_id)}
 
 
+def _ai_allowed(request: Request) -> bool:
+    """
+    Purpose: whether the AI may phrase this answer. The local console has no
+             limit; the public one has a budget. Everybody without a cookie
+             shares one visitor's allowance, so refusing the cookie gains nothing.
+    Inputs:  request - reaches the budget and the visitor's cookie.
+    Output:  bool. A False means the template answers, never an error.
+    """
+    budget: AiBudget | None = getattr(request.app.state, "ai_budget", None)
+    return budget is None or budget.take(request.cookies.get(COOKIE_NAME, "no-cookie"))
+
+
 @router.post("/rag/ask", summary="Ask the GraphRAG interface a question")
-def rag_ask(request: Question) -> Any:
+def rag_ask(request: Request, asked: Question) -> Any:
     """
     Purpose: a question in, a grounded answer and its full evidence out - the
              four evidence parts the specification requires, as JSON.
-    Inputs:  request - the question and whether to try the LLM phrasing.
+    Inputs:  asked - the question and whether to try the LLM phrasing.
     Output:  {question, text, method, grounded, evidence: {...}} or a 503.
     """
-    if not request.question.strip():
+    if not asked.question.strip():
         raise ValidationError("a question is required", {"field": "question"})
-    if (down := _require_graph()) is not None:
+    if (down := require_graph()) is not None:
         return down
-    answer = answer_question(request.question, use_llm=request.use_llm)
+    answer = answer_question(
+        asked.question, use_llm=asked.use_llm and _ai_allowed(request)
+    )
     return {
         "question": answer.question,
         "text": answer.text,

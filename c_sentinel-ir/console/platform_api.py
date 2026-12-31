@@ -134,7 +134,7 @@ async def registry() -> dict[str, Any]:
             f"Consul at {settings.CONSUL_URL} did not answer ({type(exc).__name__}).", {}
         ) from exc
     services = []
-    for name, response in zip(names, healths):
+    for name, response in zip(names, healths, strict=True):
         instances = [
             {
                 "id": entry["Service"]["ID"],
@@ -160,7 +160,7 @@ def _ports(row: dict[str, Any]) -> list[str]:
     Output:  sorted strings; empty when nothing is published.
     """
     return sorted({
-        f"{p.get('URL') or '0.0.0.0'}:{p['PublishedPort']}->{p['TargetPort']}"
+        f"{p.get('URL') or 'any'}:{p['PublishedPort']}->{p['TargetPort']}"
         for p in row.get("Publishers") or []
         if p.get("PublishedPort")
     })

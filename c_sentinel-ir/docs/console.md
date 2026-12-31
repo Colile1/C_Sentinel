@@ -15,6 +15,14 @@ So what the console shows is what the system does.
 
 ![Overview](evidence/console/01-overview.png)
 
+## Two modes
+
+The same code serves two consoles. This page describes the local one. With `PUBLIC_MODE=true` it
+becomes the demo for strangers: a guided "Investigate an attack" screen, then events, detection, the
+graph and questions, all from the committed captures. The routes that run scripts, control
+containers, reload the graph or reach the gateway are not registered, each visitor has separate
+alerts, and AI answers have a daily limit. [`SECURITY.md`](../../SECURITY.md) lists the reasoning.
+
 ## Running it
 
 ```bat
@@ -59,13 +67,13 @@ the tab closes.
 
 | File | Responsibility |
 |------|----------------|
-| `console/main.py` | Entry point. Shared logging and error handlers, mounts every router and the static UI. No logic |
+| `console/main.py` | Entry point. Builds the app for one mode: shared logging and error handlers, that mode's routers and the static UI |
 | `console/settings.py` | Every address the console talks to, read from the environment with the stack's host ports as defaults; loads `deploy/.env`; puts Docker Desktop's CLI on `PATH` the way `start.bat` does |
 | `console/gateway_proxy.py` | Relays the browser's business calls to Kong unchanged, returning status, body, `X-Correlation-ID` and the rate-limit headers |
 | `console/stack_status.py` | Parallel health probes for the Overview screen; the Neo4j Bolt check every graph call makes first; the tool links |
 | `console/platform_api.py` | Consul's registered instances and checks; the containers with their images; stop and start for the three services and their three databases only; each database's tables with exact row counts; the three gateway probes |
 | `console/soc_api.py` | Event explorer with facets over three sources, rule catalogue, detection runs, and resolving an alert's `relatedEvents` back to full events |
-| `console/graph_api.py` | The six queries with their Cypher, node counts per label, an alert's neighbourhood for drawing, graph reload, the graph's alert ids, and GraphRAG questions |
+| `console/graph_api.py` | The six queries with their Cypher, node counts per label, an alert's neighbourhood for drawing, the graph's alert ids, and GraphRAG questions |
 | `console/actions.py` | The fixed catalogue of runnable scripts and the runner |
 | `console/static/` | The single-page UI: plain HTML, CSS and JavaScript, no framework and no build step |
 | `console/tests/test_console.py` | The console's HTTP contract, with no containers running |

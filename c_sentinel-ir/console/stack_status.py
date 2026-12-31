@@ -97,11 +97,13 @@ def bolt_reachable(timeout: float = 1.0) -> bool:
     Inputs:  timeout - seconds to wait.
     Output:  True when a TCP connection to NEO4J_URI opens.
     """
-    parsed = urlparse(os.environ.get("NEO4J_URI", "bolt://localhost:7687"))
+    parsed = urlparse(os.environ.get("NEO4J_URI", "bolt://127.0.0.1:7687"))
+    host = parsed.hostname or "127.0.0.1"
+    # Windows tries IPv6 first for "localhost" and waits out the whole timeout
+    # on it, which would add a second to every graph request.
+    host = "127.0.0.1" if host == "localhost" else host
     try:
-        with socket.create_connection(
-            (parsed.hostname or "localhost", parsed.port or 7687), timeout=timeout
-        ):
+        with socket.create_connection((host, parsed.port or 7687), timeout=timeout):
             return True
     except OSError:
         return False

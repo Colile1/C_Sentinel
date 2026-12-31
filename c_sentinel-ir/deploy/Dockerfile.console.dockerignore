@@ -1,0 +1,19 @@
+# Dockerfile.console.dockerignore - an allow-list, so a new file (or a secret)
+# never reaches the public image by accident.
+# Author: Colile
+*
+!requirements.lock.txt
+!pyproject.toml
+!libs/
+!soc/
+!kg/
+!rag/
+!console/
+!docs/evidence/step12-correlated-logs.jsonl
+!docs/evidence/step15-attack-events.jsonl
+**/tests/
+**/__pycache__/
+**/*.egg-info/
+**/*.md
+**/.env*
+kg/live_graph.py

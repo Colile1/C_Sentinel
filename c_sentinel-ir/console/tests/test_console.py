@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from console import gateway_proxy, graph_api, settings
 from console.actions import ACTIONS
-from console.main import app
+from console.main import create_app
 from console.platform_api import CONTROLLABLE
 
 #: A port nothing listens on, so a call to it fails fast.
@@ -27,14 +27,14 @@ _CLOSED = "http://127.0.0.1:9"
 @pytest.fixture()
 def client() -> TestClient:
     """Purpose: a client over the real ASGI app. Output: a `TestClient`."""
-    return TestClient(app)
+    return TestClient(create_app(public_mode=False))
 
 
 def test_ui_is_served(client: TestClient) -> None:
     """The single-page shell and its assets are served from /."""
     page = client.get("/")
     assert page.status_code == 200
-    assert "Sentinel-IR Console" in page.text
+    assert "Sentinel-IR" in page.text
     assert client.get("/app.js").status_code == 200
     assert client.get("/app.css").status_code == 200
 
@@ -151,9 +151,7 @@ def test_only_catalogued_actions_run(client: TestClient) -> None:
     assert client.post("/console/api/actions/rm-rf").status_code == 404
 
 
-def test_unit_tests_run_suite_by_suite() -> None:
-    """D-13: the unit-test action runs each suite separately."""
-    action = next(a for a in ACTIONS if a.id == "unit-tests")
-    commands = action.commands()
-    assert len(commands) > 1
-    assert all(command[1:3] == ["-m", "pytest"] and len(command) > 3 for command in commands)
+def test_every_action_runs_a_script_that_exists() -> None:
+    """A renamed script must not leave a dead button on the Operations screen."""
+    for action in ACTIONS:
+        assert (settings.PROJECT_ROOT / action.command()[1]).is_file(), action.id
