@@ -32,6 +32,7 @@ SUITES: dict[str, tuple[str, ...]] = {
     "auth": ("services/auth-service",),
     "incident": ("services/incident-service",),
     "asset": ("services/asset-service",),
+    "soc-service": ("services/soc-service",),
     "soc": ("soc",),
     # One suite, because their live tests clear and reload the same graph.
     "graph": ("kg", "rag"),

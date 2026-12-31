@@ -88,7 +88,7 @@ def collect_writes(store: EventStore) -> list[tuple[str, list[Write]]]:
     ]
 
 
-def _apply_schema(session) -> int:
+def apply_schema(session) -> int:
     """Purpose: run every schema statement. Inputs: an open session.
     Output: the count applied."""
     statements = schema_statements()
@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         driver = get_driver()
         with driver.session(database=database_name()) as session:
-            applied = _apply_schema(session)
+            applied = apply_schema(session)
             print(f"Schema statements applied: {applied}")
             for name, writes in sources:
                 count = apply(session, writes)

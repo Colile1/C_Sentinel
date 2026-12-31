@@ -38,12 +38,19 @@ class Permission(str, Enum):
     EDIT_ASSETS = "edit_assets"
     DELETE = "delete"
     MANAGE_USERS = "manage_users"
+    VIEW_SECURITY = "view_security"
+    CHANGE_ALERTS = "change_alerts"
 
 
 _GUEST = frozenset(
     {Permission.VIEW, Permission.CREATE_INCIDENT, Permission.CHANGE_OWN_INCIDENT}
 )
-_ANALYST = _GUEST | {Permission.CHANGE_ANY_INCIDENT, Permission.EDIT_ASSETS}
+_ANALYST = _GUEST | {
+    Permission.CHANGE_ANY_INCIDENT,
+    Permission.EDIT_ASSETS,
+    Permission.VIEW_SECURITY,
+    Permission.CHANGE_ALERTS,
+}
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.GUEST: _GUEST,
