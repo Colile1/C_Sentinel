@@ -1,0 +1,25 @@
+# dependabot.yml - monthly update proposals, one pull request per kind.
+#
+# Python packages are not here: the lock files are written by
+# scripts/lock_requirements.py, and CI fails when a locked version has a known
+# vulnerability.
+#
+# Author: Colile
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /c_sentinel-ir/deploy
+    schedule:
+      interval: monthly
+    ignore:
+      # The lock files are for Python 3.11; moving on is a decision, not an update.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]

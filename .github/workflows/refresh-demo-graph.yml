@@ -1,0 +1,51 @@
+# refresh-demo-graph.yml - reload the public demo's graph once a day.
+#
+# The free database pauses after a few days without use, and a daily load keeps
+# it awake. Every write is repeatable, so a reload changes nothing but the time
+# shown on the page. It does nothing until the repository variable
+# DEMO_GRAPH_ENABLED is "true" and the NEO4J_* secrets exist.
+#
+# GitHub stops scheduled workflows after 60 days without a commit. It sends an
+# email first; one click there, or any commit, turns the schedule on again.
+#
+# Author: Colile
+
+name: Refresh demo graph
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-demo-graph
+
+jobs:
+  load:
+    if: vars.DEMO_GRAPH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: c_sentinel-ir
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: c_sentinel-ir/requirements.lock.txt
+      - run: |
+          pip install -r requirements.lock.txt
+          pip install --no-deps .
+      - run: python -m kg.loader.main --file docs/evidence/step15-attack-events.jsonl
+        env:
+          NEO4J_URI: ${{ secrets.NEO4J_URI }}
+          NEO4J_USER: ${{ secrets.NEO4J_USER }}
+          NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD }}
+          NEO4J_DATABASE: ${{ secrets.NEO4J_DATABASE }}
