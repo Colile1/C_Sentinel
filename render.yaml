@@ -1,6 +1,6 @@
 # render.yaml - the public demo on Render's free plan.
 #
-# In Render: New > Blueprint > choose this repository. It asks for the two
+# In Render: New > Blueprint > choose this repository. It asks for the four
 # NEO4J_* values, which are never written here. A commit to main goes live only
 # after CI has passed.
 #
