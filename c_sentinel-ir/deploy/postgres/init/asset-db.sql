@@ -10,8 +10,7 @@
 -- asset-service is the only service with a credential for this database.
 -- No other service may connect here - the Database-per-Service pattern.
 
--- The application creates its own tables at startup (SQLAlchemy create_all in
--- app/database.py), so no schema is defined here yet. Alembic owns schema
--- change once there is a second revision.
+-- The service creates and updates its own tables when it starts, from the
+-- numbered files in its app/migrations/ folder, so no schema is defined here.
 
 SELECT 'sentinel-ir asset-db initialised' AS status;
