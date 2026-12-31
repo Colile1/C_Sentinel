@@ -44,6 +44,8 @@ INCLUDE_ROOTS = [
     "observability",
     "requirements.txt",
     "requirements.lock.txt",
+    "requirements-dev.txt",
+    "requirements-dev.lock.txt",
     "pytest.ini",
 ]
 
@@ -74,16 +76,8 @@ EXCLUDE_DIR_NAMES = {
 }
 EXCLUDE_SUFFIXES = {".pyc", ".pyo", ".zip", ".png", ".svg", ".drawio"}
 EXCLUDE_NAMES = {".env"}
-# docs/report/ ships only the reports themselves, by name, so nothing else
-# kept in that folder is packaged by accident.
-REPORT_DIR = Path("docs") / "report"
-REPORT_FILES = {
-    "README.md",
-    "deliverable1.md",
-    "deliverable2.md",
-    "detection-rules.md",
-    "rag-demonstration.md",
-}
+# Personal notes that live outside git; never packaged.
+LOCAL_NOTES_DIR = REPO_ROOT / "docs" / "report"
 
 
 def _should_skip(path: Path) -> bool:
@@ -98,10 +92,7 @@ def _should_skip(path: Path) -> bool:
         return True
     if path.name in EXCLUDE_NAMES:
         return True
-    relative = path.relative_to(REPO_ROOT)
-    if relative.parent == REPORT_DIR and path.name not in REPORT_FILES:
-        return True
-    return False
+    return LOCAL_NOTES_DIR in path.parents
 
 
 def build_zip(phase: int = 1) -> int:

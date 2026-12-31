@@ -119,7 +119,7 @@ check is failing"*.
 
 ## 4. Detection rules
 
-Four rules, documented in full in [detection-rules.md](detection-rules.md): Multiple Failed Logins,
+Four rules, documented in full in [detection-rules.md](../detection-rules.md): Multiple Failed Logins,
 Unauthorised Endpoint Access, Abnormal Request Rate, and Service Failure. The specification requires
 three; the fourth was built because the Phase 1 circuit breaker already emits exactly the events it
 needs, making it the point where a Phase 1 resilience pattern feeds the Phase 2 SOC layer.
@@ -196,12 +196,12 @@ the alerts from all four rules.
 
 **Six Cypher queries** (`kg/cypher/q1..q6`) are demonstrated, each opening with the plain-English
 question it answers, each returning non-empty results on the seeded graph, and each served over the
-graph API. They are listed in [rag-demonstration.md](rag-demonstration.md).
+graph API. They are listed in [rag-demonstration.md](../rag-demonstration.md).
 
 ## 7. GraphRAG
 
 Documented in full, with all seven question types and both refusal paths, in
-[rag-demonstration.md](rag-demonstration.md). The pattern is **Option A (Cypher-based GraphRAG)**
+[rag-demonstration.md](../rag-demonstration.md). The pattern is **Option A (Cypher-based GraphRAG)**
 with **Option C (template) generation** by default, plus an optional LLM generator that rephrases
 the same evidence (below). Retrieval is three named steps because the specification marks
 the ability to explain retrieval rather than to call a model: classify the intent → select the query

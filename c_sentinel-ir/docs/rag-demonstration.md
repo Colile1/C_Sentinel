@@ -7,8 +7,8 @@ shown here, plus both refusal paths.
 
 Every transcript below is real output, captured against Neo4j 5.22 with the graph loaded from the
 committed attack capture. The full captures are
-[docs/evidence/step19-rag-answers.txt](../evidence/step19-rag-answers.txt) and
-[docs/evidence/step20-security-workflow.txt](../evidence/step20-security-workflow.txt); rerun any
+[docs/evidence/step19-rag-answers.txt](evidence/step19-rag-answers.txt) and
+[docs/evidence/step20-security-workflow.txt](evidence/step20-security-workflow.txt); rerun any
 of them with
 
 ```bash
