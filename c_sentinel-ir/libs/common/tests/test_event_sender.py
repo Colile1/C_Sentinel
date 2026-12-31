@@ -213,5 +213,5 @@ def test_the_service_shell_runs_a_sender_only_where_events_are_emitted(emits_eve
 
     with TestClient(app) as client:
         assert _senders() == expected
-        assert client.get("/nope").status_code == 404
+        assert client.get("/health/live").status_code == 200
     assert _senders() == 0
