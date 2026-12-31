@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from common.client_address import TrustedProxies
 from common.config import Settings, load_settings
 from common.error_handlers import install_error_handlers
 from common.health import DatabaseCheck, build_health_router
@@ -76,6 +77,9 @@ def create_service_app(
         version="0.1.0",
         lifespan=lifespan,
     )
+    # Read by common.auth and common.client_address on every request.
+    app.state.settings = resolved
+    app.state.trusted_proxies = TrustedProxies(resolved.trusted_proxy_host_list)
 
     # Order matters: CorrelationIdMiddleware must run first so the id is bound
     # before SecurityEventMiddleware builds any event. Starlette runs the

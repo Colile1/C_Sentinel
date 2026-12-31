@@ -25,8 +25,9 @@ codes.
 
 ## What the gateway enforces before a service is reached
 
-Everything below `/api/v1` except `POST /api/v1/auth/login` requires a valid token, and the check
-happens at Kong (`gateway/kong.yml`), not in the service. A missing, malformed, expired or tampered
+Everything below `/api/v1` except `POST /api/v1/auth/login` requires a valid token. Kong
+(`gateway/kong.yml`) checks it first, and every service checks it again, so a call that goes around
+the gateway is refused too. A missing, malformed, expired or tampered
 token returns Kong's own body — note that it is *not* the services' error shape, because no service
 was involved:
 
@@ -34,9 +35,25 @@ was involved:
 { "message": "Unauthorized" }
 ```
 
-Exceeding 60 requests per minute returns `429` with the same style of body. Every response, including
+Exceeding 60 requests per minute from one address, or 20 logins, returns `429` with the same style of body. Every response, including
 these, carries `X-Correlation-ID` and the `RateLimit-*` headers, so a rejected request is still
 traceable in the event stream.
+
+## Roles
+
+Which role may do what is one table, `libs/common/permissions.py`, used by every service. A role
+without the permission gets `403` in the services' error shape.
+
+| Action | guest | analyst | admin |
+|---|---|---|---|
+| View incidents and assets | yes | yes | yes |
+| Raise an incident | yes | yes | yes |
+| Change an incident | own only | yes | yes |
+| Register or change assets | no | yes | yes |
+| Delete, manage users | no | no | yes |
+
+A service calling another service uses its own short-lived token with a read-only `service` role,
+which no account can be given.
 
 ## auth-service
 
@@ -127,7 +144,7 @@ Admin only. Request:
 ```
 
 `403` for a non-admin, `409` when the username or email is taken, `422` on a short password, a
-malformed address or a role outside `admin` / `analyst`.
+malformed address or a role outside `admin` / `analyst` / `guest`.
 
 ### GET /api/v1/auth/users
 
@@ -155,10 +172,11 @@ Request:
   "title": "Suspicious login pattern on core-auth-db",
   "description": "Five failed logins for the same account inside one minute.",
   "severity": "MEDIUM",
-  "reported_by": "analyst1",
   "asset_id": 1
 }
 ```
+
+The reporter is the username in the token. A `reported_by` in the body is ignored.
 
 `201` — `asset_name_snapshot` is fetched from asset-service through
 `libs/common/http_client.py` at creation time and stored, not looked up again on every read:
@@ -178,8 +196,8 @@ Request:
 }
 ```
 
-`422` when a field is missing or out of range (`title`, `description`, `severity`, `reported_by`,
-`asset_id` — see `services/incident-service/app/schemas.py`). One `INCIDENT_CREATED` event is
+`422` when a field is missing or out of range (`title`, `description`, `severity`,
+`asset_id` — see `services/incident-service/app/schemas.py`), or when no asset has that id. One `INCIDENT_CREATED` event is
 emitted, carrying the request's correlation ID. If `asset-service` cannot be reached, the circuit
 breaker's fallback still lets the incident be created, degraded — see `docs/patterns.md` pattern 2.
 
@@ -192,7 +210,7 @@ breaker's fallback still lets the incident be created, degraded — see `docs/pa
 
 Request carries only the fields being changed — `title`, `description` and/or `status`; severity
 changes go through its own endpoint below, not this one. `200` with the updated incident, `404` on
-an unknown id.
+an unknown id, `403` when a guest changes an incident somebody else reported.
 
 ### PATCH /api/v1/incidents/{id}/severity
 
@@ -202,7 +220,8 @@ Request:
 { "severity": "HIGH" }
 ```
 
-`200` with the updated incident. `404` on an unknown id, `422` when `severity` is not one of `LOW`,
+`200` with the updated incident. `404` on an unknown id, `403` when a guest changes an incident
+somebody else reported, `422` when `severity` is not one of `LOW`,
 `MEDIUM`, `HIGH`, `CRITICAL`. Escalating to `HIGH` or `CRITICAL` emits one `INCIDENT_ESCALATED`
 event.
 
@@ -216,15 +235,15 @@ Admin only. `204` on success, `403` for a non-admin, `404` on an unknown id.
 |--------|------|------|---------|
 | GET | `/assets` | bearer | List assets, filterable by type |
 | GET | `/assets/{id}` | bearer | Read one asset |
-| POST | `/assets` | bearer, admin | Register an asset |
-| PUT | `/assets/{id}` | bearer, admin | Update an asset |
+| POST | `/assets` | bearer, analyst | Register an asset |
+| PUT | `/assets/{id}` | bearer, analyst | Update an asset |
 | DELETE | `/assets/{id}` | bearer, admin | Remove an asset |
 
 Built at build step 6. Paths below are shown without the `/api/v1` prefix.
 
 ### POST /api/v1/assets
 
-Admin only. Request:
+Analyst or admin. Request:
 
 ```json
 {
@@ -236,7 +255,7 @@ Admin only. Request:
 }
 ```
 
-`201` with the created asset (id, timestamps added). `403` for a non-admin, `409` when `name` is
+`201` with the created asset (id, timestamps added). `403` for a guest, `409` when `name` is
 already registered, `422` on a missing or out-of-range field.
 
 ### GET /api/v1/assets and GET /api/v1/assets/{id}
@@ -246,8 +265,9 @@ filter. `404` on an unknown id. Reading a `CRITICAL` asset emits one `ASSET_ACCE
 
 ### PUT /api/v1/assets/{id} and DELETE /api/v1/assets/{id}
 
-Admin only. `PUT` carries only the fields being changed and returns `200` with the updated asset;
-`DELETE` returns `204`. Both return `403` for a non-admin and `404` on an unknown id.
+`PUT` needs analyst or admin, carries only the fields being changed and returns `200` with the
+updated asset. `DELETE` needs admin and returns `204`. Both return `403` for a role that may not and
+`404` on an unknown id.
 
 ## Operational endpoints
 
@@ -261,4 +281,4 @@ Admin only. `PUT` carries only the fields being changed and returns `200` with t
 
 `incident-service` is the best single example: one exchange shows the gateway, the token, the
 correlation ID and the cross-service call. Captured screenshots are in `docs/evidence/` and
-embedded in `docs/report/deliverable1.md`.
+embedded in `docs/coursework/deliverable1.md`.

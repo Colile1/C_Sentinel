@@ -1,5 +1,5 @@
 """
-test_token_service.py - the JWT contract.
+test_tokens.py - the JWT contract.
 
 This is the file the build-step-5 verification rests on: a valid login must
 return a decodable HS256 token carrying `sub`, `role` and `exp`, and an expired
@@ -13,12 +13,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
-from jose import jwt
 
 from common.errors import AuthenticationError
-
-from app.services.token_service import TOKEN_ISSUER, decode_token, issue_token
+from common.tokens import TOKEN_ISSUER, decode_token, issue_token
 
 SECRET = "test-secret-at-least-16-chars"
 ALGORITHM = "HS256"

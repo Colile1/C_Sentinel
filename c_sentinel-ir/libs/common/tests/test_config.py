@@ -10,6 +10,7 @@ Author: Colile
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError as PydanticValidationError
 
 from common.config import Settings, load_settings
 from common.errors import ConfigurationError
@@ -130,5 +131,5 @@ def test_settings_are_immutable(monkeypatch: pytest.MonkeyPatch) -> None:
     _apply_env(monkeypatch, _COMPLETE_ENV)
     settings = load_settings("asset-service")
 
-    with pytest.raises(Exception):
+    with pytest.raises(PydanticValidationError):
         settings.jwt_secret = "replaced-at-runtime-secret"

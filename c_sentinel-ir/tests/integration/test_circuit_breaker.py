@@ -64,7 +64,6 @@ def test_creation_degrades_and_breaker_opens(
                 "title": f"Breaker test {number}",
                 "description": "Created while asset-service is down.",
                 "severity": "LOW",
-                "reported_by": "integration-tests",
                 "asset_id": seeded_asset_id,
             },
         )

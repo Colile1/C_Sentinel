@@ -41,7 +41,7 @@ their routers under `/api/v1/...`, so the path is passed through unchanged.
 | Plugin | Why it is here |
 |--------|----------------|
 | `jwt` | Validates the HS256 token issued by auth-service at the edge, so a request without a valid token never reaches a domain service. A 401 raised *at the gateway* is the demo evidence that the gateway is doing work |
-| `rate-limiting` | Global, 60/minute, `policy: local`. Global rather than per-consumer so it also covers the unauthenticated login route, which is where a brute-force attempt lands and what Phase 2's Rule 3 must see (D-22). Exceeding it returns 429. The counter is per Kong node and resets when the container restarts, which is correct for a single-node demo stack |
+| `rate-limiting` | 60/minute per client address on every route, and a stricter 20/minute on login, where password guessing lands. Counted by address because every signed-in user is the same Kong consumer, so a per-consumer limit would be one allowance shared by everybody. The address comes from the connection, or from `X-Forwarded-For` only when a proxy listed in `GATEWAY_TRUSTED_IPS` sent it. Exceeding it returns 429. The counter is per Kong node and resets when the container restarts, which is correct for a single-node demo stack |
 | `correlation-id` | Stamps `X-Correlation-ID` on every request and echoes it on the response, which is what threads one workflow through three services' logs |
 | `file-log` or `http-log` | *Not yet configured.* Gateway-level request logging into the shared event stream; the gateway is one of the four required event sources in Phase 2. Kong's proxy access log currently goes to stdout and is collected by Docker alongside the services' JSON logs, which satisfies Phase 1; the structured log plugin lands with the Phase 2 collector at step 14 |
 
@@ -62,7 +62,7 @@ three services' logs.
 ## Verification (build step 10)
 
 Run against `kong:3.7` with the three upstreams stubbed, using a token minted by
-`token_service.issue_token` — the project's own issuer, not a hand-made JWT:
+`issue_token`, now in `libs/common/tokens.py` — the project's own issuer, not a hand-made JWT:
 
 | Check | Result |
 |-------|--------|

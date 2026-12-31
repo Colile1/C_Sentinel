@@ -28,6 +28,7 @@ import httpx
 import pybreaker
 import tenacity
 
+from common.auth import service_token
 from common.circuit_events import BreakerEventListener, emit_dependency_failure
 from common.config import Settings
 from common.correlation import CORRELATION_ID_HEADER
@@ -63,7 +64,8 @@ class ResilientClient:
              resilience events. base_url - the dependency's root URL.
              dependency - the dependency's name, for events and logs.
              settings - supplies the timeout and the retry and breaker
-             thresholds, so the demo can tune them without a code change.
+             thresholds, so the demo can tune them without a code change, and
+             the key that signs the calling service's own token.
     Output:  a client whose `get` never raises a transport error: it returns the
              caller's declared fallback, or raises `DependencyUnavailableError`
              when the caller declared none.
@@ -78,6 +80,7 @@ class ResilientClient:
         settings: Settings,
     ) -> None:
         self._service_name = service_name
+        self._settings = settings
         self._base_url = base_url.rstrip("/")
         self._dependency = dependency
         self._timeout = settings.dependency_timeout_seconds
@@ -189,7 +192,10 @@ class ResilientClient:
                  a 5xx; `httpx.HTTPStatusError` on a 4xx.
         """
         url = f"{self._base_url}{path}"
-        headers = {CORRELATION_ID_HEADER: correlation_id}
+        headers = {
+            CORRELATION_ID_HEADER: correlation_id,
+            "Authorization": f"Bearer {service_token(self._settings)}",
+        }
         try:
             response = httpx.get(url, headers=headers, timeout=self._timeout)
         except httpx.HTTPError as exc:

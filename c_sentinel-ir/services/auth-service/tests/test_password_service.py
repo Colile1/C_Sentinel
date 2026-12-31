@@ -29,6 +29,12 @@ def test_hash_and_verify_round_trip() -> None:
     assert verify_password("correct-horse-battery", hashed) is True
 
 
+@pytest.mark.real_bcrypt
+def test_production_hashes_use_the_full_work_factor() -> None:
+    """The rest of this suite runs on cheap hashes; production must not."""
+    assert hash_password("correct-horse-battery").startswith("$2b$12$")
+
+
 def test_wrong_password_fails() -> None:
     """A different password does not verify."""
     hashed = hash_password("correct-horse-battery")

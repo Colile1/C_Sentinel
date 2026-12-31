@@ -37,13 +37,13 @@ class IncidentCreate(BaseModel):
     Purpose: the body of `POST /api/v1/incidents`.
     Inputs:  the new incident's details, as reported by an analyst.
     Output:  a validated request. `asset_id` is checked against asset-service
-             by the business logic, not here.
+             by the business logic, not here. There is no reporter field: the
+             reporter is whoever the token says is calling.
     """
 
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=2000)
     severity: Severity = Severity.LOW
-    reported_by: str = Field(min_length=1, max_length=64)
     asset_id: int = Field(gt=0)
 
 

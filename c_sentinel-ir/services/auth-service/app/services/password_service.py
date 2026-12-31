@@ -14,6 +14,8 @@ Author: Colile
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import bcrypt
 
 from common.errors import ValidationError
@@ -26,6 +28,10 @@ MAX_PASSWORD_BYTES = 72
 
 MIN_PASSWORD_LENGTH = 8
 
+# The work factor: 2^12 rounds. Named rather than left to the library's default,
+# so an upgrade of bcrypt cannot change it unnoticed.
+BCRYPT_ROUNDS = 12
+
 
 def hash_password(plain: str) -> str:
     """
@@ -36,7 +42,7 @@ def hash_password(plain: str) -> str:
              bcrypt can hash without truncating it.
     """
     encoded = _validated_bytes(plain)
-    return bcrypt.hashpw(encoded, bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(encoded, bcrypt.gensalt(BCRYPT_ROUNDS)).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
@@ -55,6 +61,24 @@ def verify_password(plain: str, hashed: str) -> bool:
     except ValueError:
         # bcrypt raises this on a hash that is not in its format at all.
         return False
+
+
+def spend_password_check(plain: str) -> None:
+    """
+    Purpose: do the work of one password check with no account to check against.
+             Without it, a login for an unknown name answers in milliseconds
+             and one for a real name in hundreds, which reveals who exists.
+    Inputs:  plain - the password as typed.
+    Output:  None. The result is always a failure and is discarded.
+    """
+    verify_password(plain, _placeholder_hash())
+
+
+@lru_cache(maxsize=1)
+def _placeholder_hash() -> str:
+    """Purpose: one hash at the real work factor that belongs to nobody.
+    Inputs: none. Output: the hash, built once per process."""
+    return hash_password("no-account-uses-this-password")
 
 
 def _validated_bytes(plain: str) -> bytes:

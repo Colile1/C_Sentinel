@@ -18,6 +18,8 @@ import httpx
 import pytest
 
 from common.config import Settings
+from common.errors import ValidationError
+from common.tokens import decode_token
 
 from app.services.asset_gateway import _client_for, fetch_asset
 
@@ -77,6 +79,11 @@ def test_successful_lookup_returns_the_real_name(monkeypatch) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         """Purpose: the mock asset-service. Inputs: request. Output: response."""
         assert request.headers["X-Correlation-ID"] == CORRELATION_ID
+        token = request.headers["Authorization"].removeprefix("Bearer ")
+        claims = decode_token(
+            token, secret="test-secret-at-least-16-chars", algorithm="HS256"
+        )
+        assert (claims.sub, claims.role) == ("incident-service", "service")
         return httpx.Response(200, json={"id": 1, "name": "web-01"})
 
     _patch_transport(monkeypatch, handler)
@@ -87,8 +94,9 @@ def test_successful_lookup_returns_the_real_name(monkeypatch) -> None:
     assert summary.available is True
 
 
-def test_404_from_asset_service_is_raised(monkeypatch) -> None:
-    """An asset that genuinely does not exist is not masked as a fallback."""
+def test_an_unknown_asset_is_a_422_naming_the_field(monkeypatch) -> None:
+    """An asset that genuinely does not exist is the caller's mistake: neither
+    masked as a fallback nor reported as a server error."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         """Purpose: the mock asset-service. Inputs: request. Output: 404."""
@@ -96,8 +104,9 @@ def test_404_from_asset_service_is_raised(monkeypatch) -> None:
 
     _patch_transport(monkeypatch, handler)
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(ValidationError) as exc:
         fetch_asset(999, correlation_id=CORRELATION_ID, settings=_settings_with_transport())
+    assert exc.value.details["field"] == "asset_id"
 
 
 def test_connection_failure_returns_the_documented_fallback(monkeypatch) -> None:

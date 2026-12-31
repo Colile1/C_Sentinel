@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 
 import httpx
-import pybreaker
 import pytest
 
 from common.config import Settings

@@ -35,7 +35,6 @@ def test_full_workflow_through_the_gateway(auth_client, seeded_asset_id, correla
             "title": "Integration workflow incident",
             "description": "Raised by test_full_workflow_through_the_gateway.",
             "severity": "MEDIUM",
-            "reported_by": "integration-tests",
             "asset_id": seeded_asset_id,
         },
     )

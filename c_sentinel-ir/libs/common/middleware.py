@@ -20,6 +20,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from common.auth import caller_name
+from common.client_address import client_ip
 from common.correlation import (
     CORRELATION_ID_HEADER,
     new_correlation_id,
@@ -99,8 +101,8 @@ class SecurityEventMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         correlation_id = getattr(request.state, "correlation_id", None) or new_correlation_id()
-        source_ip = self._client_ip(request)
-        user_id = request.headers.get("X-User-Id")
+        source_ip = client_ip(request)
+        user_id = caller_name(request)
 
         emit_event(
             build_event(
@@ -167,16 +169,3 @@ class SecurityEventMiddleware(BaseHTTPMiddleware):
             )
         )
         return response
-
-    @staticmethod
-    def _client_ip(request: Request) -> str | None:
-        """
-        Purpose: find the real client address. Behind Kong the socket peer is
-                 the gateway, so the forwarded header is preferred when present.
-        Inputs:  request - the incoming request.
-        Output:  the client IP, or None when it cannot be determined.
-        """
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else None

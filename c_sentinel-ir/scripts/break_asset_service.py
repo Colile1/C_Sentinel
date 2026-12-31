@@ -92,7 +92,6 @@ def _create_incident(client: ApiClient, number: int) -> tuple[int, float, str]:
         title=f"Breaker probe {number}",
         description="Created while asset-service is down, to trip the breaker.",
         severity="LOW",
-        reported_by=ADMIN_USERNAME,
         asset_id=1,
     )
     elapsed_ms = (time.perf_counter() - started) * 1000
