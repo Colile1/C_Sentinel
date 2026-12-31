@@ -74,15 +74,13 @@ def stable_alert_id(alert: Alert) -> str:
     Output:  `alt-` followed by 12 hex characters of a SHA-1 over the firing's
              identifying fields.
     """
-    material = "|".join(
-        [
-            alert.rule_name,
-            alert.affected_service or "",
-            alert.affected_user or "",
-            alert.affected_entity or "",
-            ",".join(sorted(alert.related_events)),
-        ]
-    )
+    named = [alert.affected_service, alert.affected_user, alert.affected_entity]
+    parts = [alert.rule_name, *(name or "" for name in named), ",".join(sorted(alert.related_events))]
+    # One burst of failed logins raises an alert for the account and one for the
+    # address, and their other fields are the same.
+    if alert.subject and alert.subject.partition(":")[2] not in named:
+        parts.append(alert.subject)
+    material = "|".join(parts)
     digest = hashlib.sha1(material.encode("utf-8"), usedforsecurity=False).hexdigest()
     return f"alt-{digest[:12]}"
 

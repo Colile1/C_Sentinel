@@ -204,3 +204,22 @@ def test_every_alert_is_well_formed_and_cites_real_events(now):
         rendered = alert.to_json_dict()
         assert rendered["relatedEvents"] == list(alert.related_events)
         assert rendered["ruleName"] == alert.rule_name
+
+
+def test_a_firing_names_the_same_subject_as_the_attack_grows(now):
+    """
+    Purpose: the subject is what joins later firings to the first one, so it may
+             not depend on how much of the attack has been seen.
+    Inputs:  the pinned moment.
+    Output:  assertions; no return.
+    """
+    attack = [
+        event_at(now - timedelta(seconds=30 - n), event_type=EventType.AUTH_FAILED,
+                 user_id="analyst-1" if n < 6 else "analyst-2", source_ip="203.0.113.9")
+        for n in range(8)
+    ]
+    early = evaluate_all(store_of(attack[:5]), now)
+    late = evaluate_all(store_of(attack), now)
+    assert [alert.subject for alert in early] == ["user:analyst-1", "address:203.0.113.9"]
+    assert [alert.subject for alert in late] == ["user:analyst-1", "address:203.0.113.9"]
+    assert "subject" not in early[0].to_json_dict()

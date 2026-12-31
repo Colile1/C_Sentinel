@@ -116,6 +116,7 @@ class UnauthorisedAccessRule(DetectionRule):
         last = events[-1]
         return self.build_alert(
             now=now,
+            subject=f"caller:{subject}",
             severity=severity,
             description=(
                 f"{len(events)} unauthorised requests from {subject} within "

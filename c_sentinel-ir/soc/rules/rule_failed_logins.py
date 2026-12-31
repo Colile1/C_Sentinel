@@ -96,6 +96,7 @@ class MultipleFailedLoginsRule(DetectionRule):
             alerts.append(
                 self.build_alert(
                     now=now,
+                    subject=f"user:{user_id}",
                     description=(
                         f"{len(events)} failed logins for user {user_id!r} "
                         f"within {_window_minutes()} minutes, from "
@@ -129,6 +130,7 @@ class MultipleFailedLoginsRule(DetectionRule):
             alerts.append(
                 self.build_alert(
                     now=now,
+                    subject=f"address:{source_ip}",
                     description=(
                         f"{len(events)} failed logins from {source_ip} within "
                         f"{_window_minutes()} minutes, against "

@@ -79,6 +79,9 @@ class Alert(BaseModel):
         default=None, serialization_alias="affectedEntity"
     )
     recommended_action: str = Field(serialization_alias="recommendedAction")
+    #: Who or what the rule counted, e.g. "user:analyst-1". It tells apart two
+    #: alerts whose other fields match. Not part of the published schema.
+    subject: str = Field(default="", exclude=True)
 
     @field_validator("alert_id")
     @classmethod

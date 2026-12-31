@@ -59,6 +59,7 @@ class DetectionRule(ABC):
         self,
         *,
         now: datetime,
+        subject: str,
         description: str,
         related_events: list[SecurityEvent],
         severity: Severity | None = None,
@@ -70,6 +71,8 @@ class DetectionRule(ABC):
         Purpose: assemble this rule's alert, so every rule names itself, its
                  action and its evidence the same way.
         Inputs:  now - the evaluation moment, stamped as the alert timestamp;
+                 subject - who or what was counted, as "kind:value"; the same
+                 attack must give the same subject every time;
                  description - one sentence naming what was seen; related_events
                  - the events that caused the firing, whose ids become the
                  alert's evidence; severity - an override for a rule that rises;
@@ -79,6 +82,7 @@ class DetectionRule(ABC):
         return Alert(
             timestamp=format_timestamp(now),
             rule_name=self.name,
+            subject=subject,
             severity=severity or self.severity,
             description=description,
             related_events=tuple(event.event_id for event in related_events),
