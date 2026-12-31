@@ -1,7 +1,7 @@
 """
 test_live_queries.py - the five queries return non-empty results on a real graph.
 
-Marked `neo4j`: skipped unless a Neo4j is reachable at `NEO4J_URI`. When it
+Marked `neo4j`: skipped unless a Neo4j on this machine answers at `NEO4J_URI`. When it
 runs, it loads the graph from the committed step-15 attack capture and then
 asserts each of the five demonstrated queries comes back non-empty - the
 build order's step-18 verification.
@@ -14,60 +14,13 @@ Author: Colile
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
+from neo4j.exceptions import ClientError
 
 from kg.cypher.queries import QUERIES, get_query
-from kg.loader.connection import close_driver, get_driver, run_query
-from kg.loader.main import collect_writes
-from kg.loader.writes import apply
-from soc.collector.main import build_store
+from kg.loader.connection import run_query
 
 pytestmark = pytest.mark.neo4j
-
-_ATTACK_STREAM = (
-    Path(__file__).resolve().parents[3]
-    / "docs" / "evidence" / "step15-attack-events.jsonl"
-)
-
-
-def _neo4j_reachable() -> bool:
-    """Purpose: whether a Neo4j answers. Inputs: none. Output: bool."""
-    try:
-        get_driver().verify_connectivity()
-        return True
-    except Exception:  # noqa: BLE001 - any failure means "not available"
-        return False
-
-
-@pytest.fixture(scope="module")
-def loaded_graph():
-    """
-    Purpose: a Neo4j loaded from the committed attack capture, wiped first so
-             the run is deterministic. Skips the module if no server answers.
-    Inputs:  none.
-    Output:  yields nothing; the graph is the side effect.
-    """
-    if not _ATTACK_STREAM.exists():
-        pytest.skip("regenerate docs/evidence/step15-attack-events.jsonl")
-    if not _neo4j_reachable():
-        pytest.skip("no Neo4j at NEO4J_URI")
-
-    driver = get_driver()
-    with driver.session() as session:
-        session.run("MATCH (n) DETACH DELETE n")
-        from kg.loader.main import schema_statements
-
-        for statement in schema_statements():
-            session.run(statement)
-        with _ATTACK_STREAM.open(encoding="utf-8") as handle:
-            store = build_store(handle)
-        for _name, writes in collect_writes(store):
-            apply(session, writes)
-    yield
-    close_driver()
-
 
 @pytest.mark.parametrize("query", QUERIES, ids=lambda q: q.key)
 def test_each_demonstrated_query_returns_rows(loaded_graph, query):
@@ -113,3 +66,10 @@ def _a_failed_login_alert_id() -> str:
     )
     assert rows, "the attack capture should raise a Multiple Failed Logins alert"
     return rows[0]["id"]
+
+
+def test_a_query_cannot_change_the_graph(loaded_graph):
+    """The database itself refuses a write from the reading side."""
+    with pytest.raises(ClientError, match="(?i)read access mode"):
+        run_query("CREATE (:Unwanted)")
+    assert run_query("MATCH (n:Unwanted) RETURN n") == []

@@ -15,7 +15,6 @@ Author: Colile
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 from soc.collector.store import EventStore
 from kg.loader.load_events import events

@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from kg.live_graph import loaded_graph  # noqa: F401 - pytest finds the fixture here
+
 ALERT_ID = "alt-0123456789ab"
 
 

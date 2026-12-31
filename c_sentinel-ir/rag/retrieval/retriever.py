@@ -31,7 +31,7 @@ from rag.retrieval.cypher_builder import (
     query_key_for,
 )
 from rag.retrieval.evidence import Evidence, EvidenceNode, EvidenceRelationship
-from rag.retrieval.intent import Intent, classify
+from rag.retrieval.intent import classify
 
 #: The signature every row shaper has: one row, its nodes and relationships.
 Shaper = Callable[

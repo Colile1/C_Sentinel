@@ -208,7 +208,7 @@ def test_a_missing_property_is_omitted_not_printed_as_none(
     """
     rows = [dict.fromkeys(request.getfixturevalue(fixture)[0], None) for _ in range(1)]
     # Keep only the identifiers, so every descriptive property is absent.
-    for row, original in zip(rows, request.getfixturevalue(fixture)):
+    for row, original in zip(rows, request.getfixturevalue(fixture), strict=False):
         for key in ("alertId", "techniqueId", "username", "impactedService"):
             if key in original:
                 row[key] = original[key]

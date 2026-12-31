@@ -71,7 +71,6 @@ def test_endpoint_stem_maps_a_numbered_resource_to_its_route():
 
 def test_an_event_with_no_user_emits_no_triggered_edge():
     """A gateway rejection names no user, so nothing TRIGGERED it."""
-    from datetime import datetime, timezone
 
     from common.events import EventType, Severity, build_event
 

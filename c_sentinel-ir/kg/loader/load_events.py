@@ -83,7 +83,7 @@ def stable_alert_id(alert: Alert) -> str:
             ",".join(sorted(alert.related_events)),
         ]
     )
-    digest = hashlib.sha1(material.encode("utf-8")).hexdigest()
+    digest = hashlib.sha1(material.encode("utf-8"), usedforsecurity=False).hexdigest()
     return f"alt-{digest[:12]}"
 
 
