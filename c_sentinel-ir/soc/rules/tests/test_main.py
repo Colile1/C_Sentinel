@@ -115,7 +115,7 @@ def test_persist_alerts_stores_every_alert_and_its_events_resolve():
     alerts = evaluate_all(store, latest)
     assert alerts
 
-    stored = persist_alerts(alerts, store)
+    stored = persist_alerts(alerts, store, get_alert_store())
     assert stored == len(alerts)
 
     alert_store = get_alert_store()
@@ -134,7 +134,6 @@ def test_persist_alerts_rejects_an_alert_citing_an_unknown_event():
     Inputs:  none.
     Output:  assertions.
     """
-    from datetime import datetime as _dt, timezone as _tz
 
     from common.events import Severity
     from soc.alert_service.models import Alert
@@ -149,7 +148,7 @@ def test_persist_alerts_rejects_an_alert_citing_an_unknown_event():
         recommended_action="none",
     )
     with pytest.raises(ValueError, match="unknown event ids"):
-        persist_alerts([orphan], EventStore())
+        persist_alerts([orphan], EventStore(), get_alert_store())
 
 
 @pytest.mark.skipif(

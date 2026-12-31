@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from common.events import EventType, build_event
 from soc.collector.main import build_store, main

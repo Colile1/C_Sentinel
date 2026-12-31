@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from common.events import EventType, SecurityEvent, build_event
 from soc.collector.store import EventStore, parse_timestamp
