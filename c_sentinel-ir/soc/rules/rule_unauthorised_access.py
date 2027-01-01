@@ -38,6 +38,9 @@ DETECTION_WINDOW = timedelta(minutes=10)
 # The HTTP statuses that mean "refused", as opposed to "not found" or "invalid".
 REFUSAL_STATUS_CODES = frozenset({401, 403})
 
+# A 401 here is a wrong password, whichever event reports it.
+LOGIN_PATH = "/api/v1/auth/login"
+
 # Endpoint prefixes that require the admin role in Phase 1.
 PRIVILEGED_PATH_PREFIXES = ("/api/v1/auth/users",)
 
@@ -138,12 +141,12 @@ def _is_refusal(event: SecurityEvent) -> bool:
     Inputs:  event - the candidate.
     Output:  True for an `UNAUTHORISED_ACCESS` event, or any event carrying a
              401 or 403 status - which catches a service-raised 403 the gateway
-             never sees. `AUTH_FAILED` is excluded although it carries a 401: a
-             rejected password is an *authentication* failure and belongs to
-             Rule 1. Counting it here would make every brute-force run fire both
-             rules and double the responder's work for one attack.
+             never sees. Refusals at the login route are excluded: a rejected
+             password is an *authentication* failure and belongs to Rule 1.
+             Counting it here would make every brute-force run fire both rules
+             and double the responder's work for one attack.
     """
-    if event.event_type is EventType.AUTH_FAILED:
+    if event.event_type is EventType.AUTH_FAILED or event.endpoint == LOGIN_PATH:
         return False
     if event.event_type is EventType.UNAUTHORISED_ACCESS:
         return True
