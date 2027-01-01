@@ -99,10 +99,11 @@ def test_the_dangerous_routes_are_gone(app, method: str, path: str) -> None:
 
 
 def test_the_live_source_is_refused(app) -> None:
-    """It would run docker on the server."""
+    """There is no stack behind the demo."""
     visitor = _visitor(app)
     assert visitor.get("/console/api/soc/events?source=live").status_code == 422
     assert visitor.post(DETECT, json={"source": "live"}).status_code == 422
+    assert visitor.get("/api/v1/alerts?source=live").json() == []
 
 
 def test_the_page_is_told_nothing_internal(app, monkeypatch: pytest.MonkeyPatch) -> None:

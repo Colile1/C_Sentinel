@@ -54,6 +54,7 @@ def _add_local_routes(app: FastAPI) -> None:
 
     for module in (stack_status, gateway_proxy, platform_api, graph_load_api, actions):
         app.include_router(module.router)
+    app.dependency_overrides[get_alert_store] = soc_api.local_alert_store
 
 
 def _add_public_routes(app: FastAPI) -> None:

@@ -64,6 +64,7 @@ SERVICE_URLS = {
     "auth-service": os.environ.get("AUTH_SERVICE_URL_HOST", "http://localhost:8001"),
     "incident-service": os.environ.get("INCIDENT_SERVICE_URL_HOST", "http://localhost:8002"),
     "asset-service": os.environ.get("ASSET_SERVICE_URL_HOST", "http://localhost:8003"),
+    "soc-service": os.environ.get("SOC_SERVICE_URL", "http://localhost:8004"),
 }
 
 #: The admin account the seed data uses. Only the name is shown in the UI as a
