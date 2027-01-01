@@ -116,7 +116,7 @@ def _dropped(reason: str) -> float:
 def test_events_arrive_once_in_order_with_the_token(start):
     """Purpose: the ordinary case. Inputs: start. Output: assertions."""
     soc, before = _SocService(202), SENT._value.get()
-    start(soc)
+    start(soc, queue_size=250)
     ids = _emit(250)
     _wait_for(lambda: len(soc.received) >= 250)
     assert [event["eventId"] for event in soc.received] == ids
