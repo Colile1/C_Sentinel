@@ -25,4 +25,6 @@ class SocSettings(BaseSettings):
     detection_interval_seconds: float = Field(default=5.0, gt=0)
     graph_interval_seconds: float = Field(default=5.0, gt=0)
     graph_feed_enabled: bool = True
+    #: 0 keeps every event.
+    event_retention_days: int = Field(default=30, ge=0)
     consul_url: str = "http://consul:8500"

@@ -10,11 +10,12 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from common.events import SecurityEvent
+from kg.loader.load_events import INCIDENT_EVENT_TYPES
 from soc.collector.reader import parse_event
 from soc.collector.store import parse_timestamp
 
@@ -130,6 +131,33 @@ class EventRepository:
         self._session.execute(
             update(EventRecord).where(EventRecord.event_id.in_(ids)).values({column: False})
         )
+
+    def expired(self, before: datetime, limit: int, *, in_graph: bool) -> list[str]:
+        """
+        Purpose: old events that nothing relies on: no alert cites them, they
+                 are not an incident's history, and no job has still to read them.
+        Inputs:  before - events that arrived earlier; limit - the most to
+                 return; in_graph - whether the graph is one of those jobs.
+        Output:  event ids, oldest first.
+        """
+        query = select(EventRecord.event_id).where(
+            EventRecord.received_at < before,
+            EventRecord.awaiting_detection.is_(False),
+            EventRecord.event_type.not_in(INCIDENT_EVENT_TYPES),
+            ~select(AlertEvent).where(AlertEvent.event_id == EventRecord.event_id).exists(),
+        )
+        if in_graph:
+            query = query.where(EventRecord.awaiting_graph.is_(False))
+        return [*self._session.scalars(query.order_by(EventRecord.id).limit(limit))]
+
+    def delete(self, event_ids: Iterable[str]) -> None:
+        """Purpose: remove events. Inputs: event_ids. Output: None."""
+        self._session.execute(delete(EventRecord).where(EventRecord.event_id.in_([*event_ids])))
+
+    def delete_rejected(self, before: datetime) -> None:
+        """Purpose: remove old invalid events. Inputs: before - those that
+        arrived earlier. Output: None."""
+        self._session.execute(delete(RejectedEvent).where(RejectedEvent.received_at < before))
 
     def _oldest_first(
         self, query: Select[tuple[EventRecord]], limit: int | None = None
