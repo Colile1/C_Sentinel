@@ -64,7 +64,7 @@ as the `userId`. That was fixed at build step 5 (D-11) precisely so this rule is
 | Property | Value |
 |----------|-------|
 | **Purpose** | Detect a caller probing endpoints outside its authorisation — reconnaissance, or a stolen token being tested for reach. |
-| **Input events** | `UNAUTHORISED_ACCESS` from the gateway, plus any event carrying a 401 or 403 status code. `AUTH_FAILED` is **excluded**. |
+| **Input events** | `UNAUTHORISED_ACCESS` from the gateway, plus any event carrying a 401 or 403 status code. `AUTH_FAILED` and every other event of the sign-in address are **excluded**. |
 | **Detection condition** | Three or more refusals (status 401 or 403) for the same subject within a ten-minute window. |
 | **Severity** | MEDIUM, escalating to HIGH when any refusal landed on a privileged route (`/api/v1/auth/users`, the one endpoint set behind `require_admin` in Phase 1). |
 | **Generated alert** | `Unauthorised Endpoint Access`, naming the count, the subject, the number of distinct endpoints and any privileged route among them; `affectedEntity` is the privileged route where one was probed. |
@@ -75,7 +75,8 @@ refusal on a protected route is not. Three in ten minutes is already a pattern.
 
 **Why `AUTH_FAILED` is excluded.** An `AUTH_FAILED` event carries a 401, so a naive "count the 401s"
 rule would fire this rule on every Rule 1 attack — two alerts for one attack, and doubled responder
-work. The exclusion is explicit and regression-tested by
+work. The `REQUEST_COMPLETED` of the same failed login carries a 401 too, so the whole sign-in address is
+left to Rule 1. The exclusion is explicit and regression-tested by
 `test_failed_logins_are_left_to_rule_one`.
 
 **Why in-service refusals are read, not only gateway ones.** A 403 raised inside a service — an
@@ -136,7 +137,7 @@ past the point where it is useful.
 **Why a failing health check needs no threshold either.** Consul marks a check critical only after
 watching it fail, and a service too broken to answer emits nothing else for the rule to count.
 `HEALTH_CHECK_FAILED` comes from `soc/collector/health.py`, which reads Consul's critical checks
-when the collector runs against the live stack.
+every few seconds on the running stack.
 
 **Why recovery never fires it.** `CIRCUIT_CLOSED` is read only to note recovery in the description.
 An alarm on recovery trains the responder to ignore the ones that matter.

@@ -20,10 +20,16 @@ function startStep(number, title, body, screen, linkText) {
   </section>`;
 }
 
+/** Purpose: the alert this investigation follows. Inputs: the detection result.
+ *  Output: the alert. */
+function attackAlert(run) {
+  return run.alerts.find((a) => a.ruleName === ATTACK_RULE);
+}
+
 /** Purpose: the alerts step. Inputs: the detection result. Output: HTML. */
 function startAlerts(run) {
   const rules = [...new Set(run.alerts.map((a) => a.ruleName))];
-  const main = run.alerts.find((a) => a.ruleName === ATTACK_RULE);
+  const main = attackAlert(run);
   return startStep(1, 'What happened', `
     <p>The four detection rules checked ${run.eventsEvaluated} security events and raised ${run.alertsRaised} alerts:
       ${rules.map((r) => `<b>${esc(r)}</b>`).join(', ')}.</p>
@@ -68,15 +74,16 @@ async function investigate(out) {
   out.innerHTML = `${first}<div class="progress"></div>`;
 
   const alerts = await loadGraphAlerts(true);
-  const match = (alerts || []).find((a) => a.ruleName === ATTACK_RULE);
-  if (!match) {
-    out.innerHTML = first + startGraph({ ok: false, data: { message:
-      'The knowledge graph is not answering, so the last two steps are missing. Its free database sleeps when nobody uses it. Please try again in a few minutes.' } });
+  const { alertId } = attackAlert(run.data);
+  if (!alerts || !alerts.some((a) => a.alertId === alertId)) {
+    out.innerHTML = first + startGraph({ ok: false, data: { message: alerts
+      ? 'The knowledge graph does not hold this recording yet, so the last two steps are missing.'
+      : 'The knowledge graph is not answering, so the last two steps are missing. Its free database sleeps when nobody uses it. Please try again in a few minutes.' } });
     return;
   }
-  const question = `Why was alert ${match.alertId} created and what should be done?`;
+  const question = `Why was alert ${alertId} created and what should be done?`;
   const [graph, answer] = await Promise.all([
-    api(`/console/api/graph/neighbourhood?alertId=${encodeURIComponent(match.alertId)}`),
+    api(`/console/api/graph/neighbourhood?alertId=${encodeURIComponent(alertId)}`),
     api('/console/api/graph/rag/ask', { method: 'POST', body: { question, use_llm: false } }),
   ]);
   if (!out.isConnected) return;

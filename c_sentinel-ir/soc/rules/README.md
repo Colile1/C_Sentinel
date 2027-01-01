@@ -17,7 +17,7 @@ code rather than from a document that can drift away from it.
 | `rule_abnormal_rate.py` | **Abnormal Request Rate.** One source exceeding 30 requests in a minute, *or* three `RATE_LIMIT_EXCEEDED` events from the gateway. HIGH. Action: rate-limit the source and check upstream capacity |
 | `rule_service_failure.py` | **Service Failure.** Any `CIRCUIT_OPENED` or `HEALTH_CHECK_FAILED`, or three `DEPENDENCY_FAILURE` / `SERVICE_ERROR` events from one service in five minutes. HIGH. Action: check the dependency and the breaker state |
 | `catalogue.py` | `all_rules()` — the registry every consumer iterates; `evaluate_all(store, now)` — run the whole catalogue in one pass |
-| `main.py` | `python -m soc.rules.main [--file PATH \| --stdin] [--now TS] [--catalogue]` — collect, evaluate, report. Reuses the collector's source selection |
+| `main.py` | `python -m soc.rules.main [--file PATH \| --stdin \| --docker] [--now TS] [--catalogue]` — collect, evaluate, report. Reuses the collector's source selection |
 | `tests/` | Each rule tested in both directions: it fires on the scripted attack, and it stays silent on a normal `demo_workflow` run. A rule that never sleeps is as useless as one that never fires |
 
 ## The two directions, and why both are tested
@@ -34,9 +34,9 @@ against data the system actually produced.
 - **Rule 1 keys on both user and source IP, and a burst tripping both raises two alerts.** They are
   different findings — "this account is under attack" and "this address is attacking" — and a
   responder acts on each differently. See D-26.
-- **Rule 2 excludes `AUTH_FAILED` although it carries a 401.** A rejected password is an
-  *authentication* failure and belongs to Rule 1; counting it here would make every brute-force run
-  fire two rules for one attack.
+- **Rule 2 ignores every refusal at the sign-in address.** A rejected password is an *authentication*
+  failure and belongs to Rule 1; counting it here would make every brute-force run fire two rules for
+  one attack. It leaves `AUTH_FAILED` out, and also the `REQUEST_COMPLETED` of the same 401.
 - **Rule 2 also reads plain 401/403 events, not only `UNAUTHORISED_ACCESS`.** A 403 raised inside a
   service by `require_admin` never reaches the gateway plugin, and missing it would leave the rule
   blind to exactly the privilege-escalation attempt it exists to catch.
@@ -54,14 +54,17 @@ against data the system actually produced.
 python scripts/capture_attack_evidence.py                       # write the scripted attack
 python -m soc.rules.main --file docs/evidence/step15-attack-events.jsonl
 python -m soc.rules.main --catalogue                            # the rule catalogue
-python -m soc.rules.main                                        # the running stack's logs
+python -m soc.rules.main                                        # the events soc-service holds
 python -m pytest soc                                            # the tests
 ```
 
 ## Integration
 
-Reads `soc/collector`'s store. Raises `soc.alert_service.models.Alert`; step 16 adds the store and
-API that persist and serve them. Imports no Phase 1 service.
+Reads `soc/collector`'s store. Raises `soc.alert_service.models.Alert`. `services/soc-service` runs the
+whole catalogue as events arrive and stores what it raises. Imports no service.
+
+Each alert names its `subject`, for example `user:admin` or `address:172.20.0.1`. It is how repeated
+firings of one attack are recognised as one alert, and is not part of the published alert schema.
 
 Done when: all three required rules fire on their scripted attacks and none fires on a clean
 workflow run. **Met** — see `docs/evidence/step15-detection-run.txt`.

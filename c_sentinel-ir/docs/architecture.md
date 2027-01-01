@@ -5,7 +5,7 @@ Written up at build step 13.
 ## The diagram
 
 `docs/diagrams/architecture.svg` (opens in any browser or a recent version of Word/PowerPoint).
-It shows the client, Kong, Consul, the three domain services, their three databases, the
+It was drawn before `soc-service` existed, and shows the client, Kong, Consul, the three domain services, their three databases, the
 Prometheus/Grafana pair, and the JSON security-event pipeline, with the two claimed patterns called
 out explicitly in the legend.
 
@@ -18,6 +18,10 @@ client  ->  Kong (8000)  ->  auth | incident | asset  ->  its own Postgres
               |
          Consul registry (health, instance addresses)
          Prometheus -> Grafana        Docker logs -> JSON security events
+
+Kong and every service  --events, in the background-->  soc-service  ->  its own Postgres
+                                                            |
+                                               rules, every few seconds  ->  alerts  ->  Neo4j
 ```
 
 ## 1. The domain and why microservices suit it
@@ -46,6 +50,10 @@ than shipping one monolith.
 - **asset-service** — the asset register. A CRUD service over the organisation's assets
   (`asset_type`, `criticality`, `owner`, `location`), consulted by incident-service and, in Phase 2,
   by the knowledge-graph loader for topology.
+
+- **soc-service** — the watcher. Receives every security event, runs the detection rules as events
+  arrive, stores the alerts, and adds them to the graph. It is not on any request's path: the other
+  services never wait for it and work the same while it is down.
 
 Full endpoint-level detail for each is in `docs/api.md`; the design rationale for each service's own
 folder is in that service's `README.md`.
@@ -99,8 +107,8 @@ is restated here because the demo needs it stated plainly:
 
 Summarised from `docs/patterns.md`, which explains both in full:
 
-1. **Database per Service** — three separate PostgreSQL containers, one per service, each service
-   holding exactly one connection string and no visibility into the other two schemas.
+1. **Database per Service** — a separate PostgreSQL container per service, each service
+   holding exactly one connection string and no visibility into the other schemas.
    `incident-service` stores an `asset_id` and a name snapshot rather than a foreign key, so a
    schema change in `asset-db` cannot break it.
 2. **Circuit Breaker with Retry** — the only cross-service call in the running system,
@@ -118,10 +126,10 @@ the second — rather than argued from source alone.
 
 The container inventory, health checks and startup ordering are specified in full in
 `deploy/README.md`; the essentials: `docker compose -f deploy/docker-compose.yml up --build -d`
-brings up Consul, Kong, three Postgres containers (`auth-db`, `incident-db`, `asset-db`), the three
-FastAPI services, Prometheus and Grafana — ten containers, each independently built and lifecycled.
+brings up Consul, Kong, four Postgres containers (`auth-db`, `incident-db`, `asset-db`, `soc-db`), the
+four FastAPI services, Neo4j, Prometheus and Grafana — thirteen containers, each independently built and lifecycled.
 `depends_on: condition: service_healthy` sequences startup so a service never comes up racing its own
-database. Each service's inspection port (8001-8003) is published only to `127.0.0.1`; the only
+database. Each service's inspection port (8001-8004) is published only to `127.0.0.1`; the only
 address a client is meant to use is the gateway's `8000`.
 
 ## 8. Observability
@@ -143,8 +151,20 @@ does not supply one and echoed unchanged when it does; every security-relevant t
 a login, a failed login, an incident being raised or escalated, a dependency failure, a circuit
 opening or closing — is emitted as one JSON event in the fixed schema, carrying that correlation ID.
 The entities that appear in those events (user, service, endpoint, asset, incident) are exactly the
-node types the Phase 2 knowledge graph needs, so no event needs remodelling when the SOC collector
-(step 14) starts reading this same stream.
+node types the Phase 2 knowledge graph needs, so no event needs remodelling.
+
+### How detection runs by itself
+
+`services/soc-service` closes the loop without a command. Three background jobs do the work:
+
+1. **Detect.** New events are judged as of the second they happened, not as of now. Events delivered late,
+   after an outage, therefore still raise the right alert.
+2. **Feed the graph.** Each new or changed alert is written to Neo4j with its events and its technique.
+   If Neo4j is down, the alert waits.
+3. **Watch health.** A failing Consul check becomes one `HEALTH_CHECK_FAILED` event.
+
+An attack fires the rule again with every further event. Two firings are one alert when the rule and the
+subject match and they share evidence, so a long attack stays one growing alert.
 
 ## Dependency direction
 
@@ -156,8 +176,9 @@ client  ->  gateway  ->  services  ->  libs/common
                              +->  its own database
 soc  ->  libs/common (event schema only)
 kg   ->  soc
+services/soc-service  ->  soc, kg
 rag  ->  kg
 ```
 
-Nothing points leftward. `libs/common` imports no service. Phase 2 packages read Phase 1 output and
-are never imported by it.
+Nothing points leftward. `libs/common` imports no service. The three domain services never import the
+Phase 2 packages; `soc-service` exists to run them.

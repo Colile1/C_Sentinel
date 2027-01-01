@@ -134,6 +134,10 @@ def configure_logging(service_name: str, log_level: str = "INFO") -> None:
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
 
+    # httpx logs every call it makes at INFO, which would add a line for each
+    # batch of events sent.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
 
 def emit_event(event: SecurityEvent) -> None:
     """

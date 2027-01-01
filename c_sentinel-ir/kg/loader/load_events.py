@@ -44,7 +44,7 @@ _LOADER = "events"
 #: incident to contain it.
 INCIDENT_WINDOW = timedelta(minutes=30)
 _GROUPED_SEVERITIES = {"HIGH", "CRITICAL"}
-_INCIDENT_EVENT_TYPES = {"INCIDENT_CREATED", "INCIDENT_ESCALATED"}
+INCIDENT_EVENT_TYPES = {"INCIDENT_CREATED", "INCIDENT_ESCALATED"}
 
 # incident-service and asset-service name the asset in the event message, the
 # only free-text field: "... for asset 'core-auth-db'." / "Critical asset
@@ -74,15 +74,13 @@ def stable_alert_id(alert: Alert) -> str:
     Output:  `alt-` followed by 12 hex characters of a SHA-1 over the firing's
              identifying fields.
     """
-    material = "|".join(
-        [
-            alert.rule_name,
-            alert.affected_service or "",
-            alert.affected_user or "",
-            alert.affected_entity or "",
-            ",".join(sorted(alert.related_events)),
-        ]
-    )
+    named = [alert.affected_service, alert.affected_user, alert.affected_entity]
+    parts = [alert.rule_name, *(name or "" for name in named), ",".join(sorted(alert.related_events))]
+    # One burst of failed logins raises an alert for the account and one for the
+    # address, and their other fields are the same.
+    if alert.subject and alert.subject.partition(":")[2] not in named:
+        parts.append(alert.subject)
+    material = "|".join(parts)
     digest = hashlib.sha1(material.encode("utf-8"), usedforsecurity=False).hexdigest()
     return f"alt-{digest[:12]}"
 
@@ -311,7 +309,7 @@ def incidents(store: EventStore, alert_store: AlertStore) -> list[Write]:
     """
     raised: dict[str, list] = {}
     for event in sorted(store.all_events(), key=lambda e: e.timestamp):
-        if event.event_type.value in _INCIDENT_EVENT_TYPES and event.affected_entity:
+        if event.event_type.value in INCIDENT_EVENT_TYPES and event.affected_entity:
             raised.setdefault(event.affected_entity, []).append(event)
     event_times = {event.event_id: parse_timestamp(event.timestamp) for event in store.all_events()}
     alerts = alert_store.list()

@@ -19,6 +19,8 @@ from __future__ import annotations
 import httpx
 from fastapi import APIRouter, Request, Response
 
+from common.tls import shared_tls_context
+
 from console.settings import GATEWAY_URL
 
 router = APIRouter(tags=["gateway"])
@@ -59,7 +61,7 @@ async def forward(path: str, request: Request) -> Response:
     }
     url = f"{GATEWAY_URL}/api/v1/{path}"
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, verify=shared_tls_context()) as client:
             upstream = await client.request(
                 request.method,
                 url,

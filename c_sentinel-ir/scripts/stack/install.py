@@ -31,6 +31,22 @@ def fill_secrets(example: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def missing_secrets(example: str, current: str) -> str:
+    """
+    Purpose: the secrets a newer version needs and an existing file lacks.
+    Inputs:  example, current - the text of deploy/.env.example and deploy/.env.
+    Output:  the lines to add, with random values; empty when none are missing.
+    """
+    present = {line.partition("=")[0].strip() for line in current.splitlines()}
+    wanted = [
+        line for line in example.splitlines()
+        if not line.startswith("#")
+        and line.partition("=")[2].startswith(_PLACEHOLDER)
+        and line.partition("=")[0] not in present
+    ]
+    return fill_secrets("\n".join(wanted)) if wanted else ""
+
+
 def _venv_works() -> bool:
     """Purpose: whether .venv has a Python that starts; one copied from another
     machine does not. Inputs: none. Output: bool."""
@@ -60,11 +76,25 @@ def install_packages() -> None:
         fail("a package did not install. Run setup again; it resumes where it stopped.")
 
 
+def add_missing_secrets() -> None:
+    """Purpose: complete an existing deploy/.env after an update. Only adds
+    lines; nothing in the file is changed. Inputs: none. Output: None."""
+    current = ENV_FILE.read_text(encoding="utf-8")
+    added = missing_secrets(ENV_EXAMPLE.read_text(encoding="utf-8"), current)
+    if not added:
+        return
+    with ENV_FILE.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(added if current.endswith("\n") or not current else f"\n{added}")
+    names = ", ".join(line.partition("=")[0] for line in added.splitlines())
+    print(f"deploy/.env: added {names}")
+
+
 def create_env_file() -> None:
-    """Purpose: write deploy/.env once, never over an existing one.
-    Inputs: none. Output: None."""
+    """Purpose: write deploy/.env once; an existing one only gets what it
+    lacks. Inputs: none. Output: None."""
     if ENV_FILE.exists():
         print("deploy/.env: kept as it is")
+        add_missing_secrets()
         return
     ENV_FILE.write_text(
         fill_secrets(ENV_EXAMPLE.read_text(encoding="utf-8")), encoding="utf-8", newline="\n"

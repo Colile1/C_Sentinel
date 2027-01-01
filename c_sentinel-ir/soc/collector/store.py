@@ -17,6 +17,7 @@ Author: Colile
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Iterable
 
 from common.events import SecurityEvent
@@ -25,6 +26,7 @@ from common.events import SecurityEvent
 _TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
+@lru_cache(maxsize=4096)
 def parse_timestamp(value: str) -> datetime:
     """
     Purpose: turn an event's ISO-8601 `Z` timestamp string into a timezone-aware

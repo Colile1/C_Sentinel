@@ -1,8 +1,8 @@
 # deploy/docker-compose.yml - the whole Sentinel-IR stack in one file.
 #
 # `docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d`
-# from the repository root brings up: the Kong gateway, Consul, three PostgreSQL
-# containers (one per service, D-04), and the three FastAPI services, each its
+# from the repository root brings up: the Kong gateway, Consul, four PostgreSQL
+# containers (one per service, D-04), and the four FastAPI services, each its
 # own image built from deploy/Dockerfile.service with the repository root as
 # build context.
 #
@@ -12,11 +12,11 @@
 #
 # Every service:
 #   - is built from the SAME Dockerfile, selected by the SERVICE_NAME build arg
-#     (one file, not three - deploy/README.md);
+#     (one file, not four - deploy/README.md);
 #   - gets exactly ONE database URL, its own (D-04);
 #   - advertises itself to Consul under its Compose service name, which is the
 #     address other containers and Consul's health check resolve;
-#   - publishes its inspection port (8001-8003) to localhost for the demo.
+#   - publishes its inspection port (8001-8004) to localhost for the demo.
 #
 # Author: Colile
 
@@ -33,6 +33,9 @@ x-service-env: &service-common-env
   # The one proxy whose X-Real-IP the services believe. A call that reaches a
   # service any other way is recorded under its own address.
   TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-kong}
+  # Where events go besides the log. Set EVENT_SINK_URL to nothing to turn it off.
+  EVENT_SINK_URL: ${EVENT_SINK_URL-http://soc-service:8004}
+  EVENT_INGEST_TOKEN: ${EVENT_INGEST_TOKEN:?set EVENT_INGEST_TOKEN in deploy/.env}
 
 x-db-healthcheck: &db-healthcheck
   interval: 5s
@@ -87,12 +90,16 @@ services:
       # The default is one worker per processor core, at about 60 MB each.
       KONG_NGINX_WORKER_PROCESSES: ${KONG_NGINX_WORKER_PROCESSES:-2}
       KONG_JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in deploy/.env}
+      KONG_EVENT_INGEST_TOKEN: ${EVENT_INGEST_TOKEN:?set EVENT_INGEST_TOKEN in deploy/.env}
       # Proxies in front of the gateway that may name the visitor's address in
       # X-Forwarded-For. By default only Kong itself, so the header is ignored
       # and nobody can escape the rate limit by inventing an address.
       KONG_TRUSTED_IPS: ${GATEWAY_TRUSTED_IPS:-127.0.0.1}
       KONG_REAL_IP_HEADER: X-Forwarded-For
       KONG_REAL_IP_RECURSIVE: "on"
+      # Docker tells Kong to remember a container's address for ten minutes, but
+      # a rebuilt container gets a new one, and until then it was unreachable.
+      KONG_DNS_VALID_TTL: "5"
     volumes:
       - ../gateway/kong.yml:/etc/kong/kong.yml:ro
       - ./kong-entrypoint.sh:/usr/local/bin/kong-entrypoint.sh:ro
@@ -156,11 +163,26 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${ASSET_DB_USER:-asset_service} -d ${ASSET_DB_NAME:-asset_db}"]
       <<: *db-healthcheck
 
+  soc-db:
+    image: postgres:16
+    container_name: sentinel-soc-db
+    environment:
+      POSTGRES_DB: ${SOC_DB_NAME:-soc_db}
+      POSTGRES_USER: ${SOC_DB_USER:-soc_service}
+      POSTGRES_PASSWORD: ${SOC_DB_PASSWORD:?set SOC_DB_PASSWORD in deploy/.env}
+    volumes:
+      - soc-db-data:/var/lib/postgresql/data
+      - ./postgres/init/soc-db.sql:/docker-entrypoint-initdb.d/10-soc-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SOC_DB_USER:-soc_service} -d ${SOC_DB_NAME:-soc_db}"]
+      <<: *db-healthcheck
+
   # --- domain services --------------------------------------------------
   auth-service:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.service
+      target: service
       args:
         SERVICE_NAME: auth-service
     image: sentinel-ir/auth-service:0.1.0
@@ -196,6 +218,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.service
+      target: service
       args:
         SERVICE_NAME: incident-service
     image: sentinel-ir/incident-service:0.1.0
@@ -230,6 +253,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.service
+      target: service
       args:
         SERVICE_NAME: asset-service
     image: sentinel-ir/asset-service:0.1.0
@@ -254,8 +278,48 @@ services:
       retries: 6
       start_period: 15s
 
+  # --- security monitoring --------------------------------------------------
+  # Receives the other services' events, runs the detection rules and feeds the
+  # graph. Nothing depends on it: the stack serves requests without it, and it
+  # detects without Neo4j.
+  soc-service:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.service
+      target: soc-service
+      args:
+        SERVICE_NAME: soc-service
+    image: sentinel-ir/soc-service:0.1.0
+    container_name: sentinel-soc-service
+    environment:
+      <<: *service-common-env
+      SERVICE_NAME: soc-service
+      SERVICE_PORT: "8004"
+      ADVERTISE_HOST: soc-service
+      DATABASE_URL: postgresql+psycopg://${SOC_DB_USER:-soc_service}:${SOC_DB_PASSWORD:?set SOC_DB_PASSWORD in deploy/.env}@soc-db:5432/${SOC_DB_NAME:-soc_db}
+      CONSUL_URL: http://${CONSUL_HOST:-consul}:${CONSUL_PORT:-8500}
+      DETECTION_INTERVAL_SECONDS: ${DETECTION_INTERVAL_SECONDS:-5}
+      GRAPH_FEED_ENABLED: ${GRAPH_FEED_ENABLED:-true}
+      # Not NEO4J_URI from deploy/.env, which is the address seen from the host.
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in deploy/.env}
+    ports:
+      - "127.0.0.1:8004:8004"
+    depends_on:
+      soc-db:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8004/health/live').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
   # --- observability: metrics scrape and dashboards (step 11) --------------
-  # Prometheus scrapes /metrics on the three services and the Kong admin
+  # Prometheus scrapes /metrics on the four services and the Kong admin
   # listener; Grafana reads Prometheus only. Both bound to 127.0.0.1. Neither
   # is a dependency of any service - the stack is healthy without them.
   prometheus:
@@ -310,9 +374,9 @@ services:
 
   # --- Phase 2: the knowledge graph ------------------------------------------
   # Neo4j holds the security knowledge graph (kg/). It is not on the request
-  # path - kg/loader/main.py populates it offline from the collected event
-  # stream, and kg/cypher/graph_service.py reads it - so no Phase 1 service
-  # depends on it and it has no Consul registration.
+  # path: soc-service feeds it as events arrive, kg/loader/main.py can fill it
+  # from a recording, and kg/cypher/graph_service.py reads it. It has no Consul
+  # registration.
   neo4j:
     image: neo4j:5.22
     container_name: sentinel-neo4j
@@ -341,6 +405,7 @@ volumes:
   auth-db-data:
   incident-db-data:
   asset-db-data:
+  soc-db-data:
   prometheus-data:
   grafana-data:
   neo4j-data:

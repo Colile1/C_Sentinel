@@ -98,7 +98,9 @@ def decode_token(token: str, *, secret: str, algorithm: str) -> TokenClaims:
             secret,
             algorithms=[algorithm],
             issuer=TOKEN_ISSUER,
-            options={"require": ["exp", "sub"]},
+            # Clocks differ by fractions of a second between machines, and a
+            # token dated just ahead of ours is not a forgery. `exp` decides.
+            options={"require": ["exp", "sub"], "verify_iat": False},
         )
     except jwt.ExpiredSignatureError as exc:
         raise AuthenticationError(

@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from stack.install import create_env_file, install_packages
+from stack.install import add_missing_secrets, create_env_file, install_packages
 from stack.launch import start
 from stack.shell import ENV_FILE, VENV_PYTHON, compose, fail, print_logins, require_docker
 
@@ -64,6 +64,7 @@ def main(argv: list[str]) -> int:
     else:
         if not ENV_FILE.is_file() or not VENV_PYTHON.is_file():
             fail("run  python scripts/manage.py setup  first.")
+        add_missing_secrets()
         ok = start(fresh=args.fresh, workflow=args.workflow)
         print(_ADDRESSES)
     if not args.quiet:

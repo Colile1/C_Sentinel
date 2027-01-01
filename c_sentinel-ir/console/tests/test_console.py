@@ -15,6 +15,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from soc.collector.soc_service import SocServiceClient
+
 from console import gateway_proxy, graph_api, settings
 from console.actions import ACTIONS
 from console.main import create_app
@@ -109,13 +111,13 @@ def test_query_parameters_are_validated(client: TestClient) -> None:
     assert client.get("/console/api/graph/neighbourhood").status_code == 422
 
 
-def test_platform_only_controls_its_own_six_containers(client: TestClient) -> None:
+def test_platform_only_controls_the_services_and_their_databases(client: TestClient) -> None:
     """Stop and start are refused for anything outside the services and their
     databases - the gateway, registry and graph stay up - and for any verb
     other than stop and start."""
     assert set(CONTROLLABLE) == {
-        "auth-service", "incident-service", "asset-service",
-        "auth-db", "incident-db", "asset-db",
+        "auth-service", "incident-service", "asset-service", "soc-service",
+        "auth-db", "incident-db", "asset-db", "soc-db",
     }
     for service, verb in (("kong", "stop"), ("consul", "stop"), ("neo4j", "start"),
                           ("asset-service", "restart"), ("asset-service", "rm")):
@@ -155,3 +157,28 @@ def test_every_action_runs_a_script_that_exists() -> None:
     """A renamed script must not leave a dead button on the Operations screen."""
     for action in ACTIONS:
         assert (settings.PROJECT_ROOT / action.command()[1]).is_file(), action.id
+
+
+def test_captured_alerts_have_the_ids_the_graph_gives_them(client: TestClient) -> None:
+    """One alert must have one name on every screen, run after run."""
+    runs = [client.post("/console/api/soc/detect", json={"source": "capture"}).json() for _ in range(2)]
+    first, second = ([alert["alertId"] for alert in run["alerts"]] for run in runs)
+    assert first == second
+    assert len(set(first)) == 5
+
+
+def test_live_alerts_are_soc_services_own(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same routes, and only when asked for."""
+    monkeypatch.setattr(SocServiceClient, "list", lambda self, **_: [])
+    client.post("/console/api/soc/detect", json={"source": "capture"})
+    assert client.get("/api/v1/alerts?source=live").json() == []
+    assert len(client.get("/api/v1/alerts").json()) == 5
+
+
+def test_a_stopped_stack_is_a_plain_error(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not an empty table, which would read as "no attacks"."""
+    monkeypatch.setenv("SOC_SERVICE_URL", _CLOSED)
+    monkeypatch.setenv("JWT_SECRET", "test-secret-that-is-at-least-32-bytes")
+    assert client.get("/api/v1/alerts?source=live").status_code == 503
+    assert client.get("/console/api/soc/events?source=live").status_code == 422
+    assert client.post("/console/api/soc/detect", json={"source": "live"}).status_code == 422

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
+
 from common.events import EventType, Severity
 from soc.rules.rule_unauthorised_access import (
     REFUSAL_THRESHOLD,
@@ -119,12 +121,14 @@ def test_a_service_raised_403_counts_even_though_the_gateway_never_saw_it(now):
     assert alerts[0].severity is Severity.HIGH
 
 
-def test_failed_logins_are_left_to_rule_one(now):
+@pytest.mark.parametrize("event_type", [EventType.AUTH_FAILED, EventType.REQUEST_COMPLETED])
+def test_failed_logins_are_left_to_rule_one(now, event_type):
     """
-    Purpose: `AUTH_FAILED` carries a 401 but is an authentication failure, not an
-             authorisation refusal. Counting it here would make every brute-force
-             run fire two rules for one attack.
-    Inputs:  the fixed evaluation moment.
+    Purpose: a wrong password is an authentication failure, not an authorisation
+             refusal. Counting it here would make every brute-force run fire two
+             rules for one attack. The service reports each one with both of
+             these events.
+    Inputs:  the fixed evaluation moment; the event type.
     Output:  assertions.
     """
     store = store_of(
@@ -134,7 +138,7 @@ def test_failed_logins_are_left_to_rule_one(now):
                 "/api/v1/auth/login",
                 status_code=401,
                 service_name="auth-service",
-                event_type=EventType.AUTH_FAILED,
+                event_type=event_type,
                 http_method="POST",
             )
             for index in range(6)

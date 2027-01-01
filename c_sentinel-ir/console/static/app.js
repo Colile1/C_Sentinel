@@ -414,7 +414,7 @@ function needsSession(el, what) {
 async function renderOverview(el) {
   el.innerHTML = `
     <p class="page-intro">One place to run Sentinel-IR. The business side is incident reporting (Incidents, Assets, Users) behind the Kong gateway. The security side is built from its event stream: detection rules, the Neo4j knowledge graph, and GraphRAG answers with their evidence.</p>
-    <div class="grid grid-4" id="ov-stats">${['Open incidents', 'Assets', 'Open alerts', 'Captured events'].map((l) => `
+    <div class="grid grid-4" id="ov-stats">${['Open incidents', 'Assets', 'Open alerts', isPublic() ? 'Captured events' : 'Security events'].map((l) => `
       <div class="card stat"><div class="stat-value">…</div><div class="stat-label">${l}</div></div>`).join('')}</div>
 
     <div class="section">
@@ -464,7 +464,7 @@ async function renderOverview(el) {
 
   async function loadOverviewStats() {
     const cards = $$('#ov-stats .stat-value');
-    const [events, alerts] = await Promise.all([api('/console/api/soc/events'), api('/api/v1/alerts?status=OPEN')]);
+    const [events, alerts] = await Promise.all([api(`/console/api/soc/events?source=${homeSource()}`), api(alertsPath('OPEN'))]);
     cards[3].textContent = events.ok ? events.data.total : '-';
     cards[2].textContent = alerts.ok ? alerts.data.length : '-';
     if (!state.session) {
@@ -824,7 +824,7 @@ const DEMO_GUIDES = {
         go: [['platform', 'Platform']], files: ['deploy/docker-compose.yml'], cmd: 'docker compose -f deploy/docker-compose.yml ps' },
       { title: '5. The two patterns, in code and firing', points: ['Database per Service: each database holds only its own table. Stop asset-db and show Incidents still listing.', 'Circuit Breaker with Retry: show http_client.py, then run the circuit-breaker drill from Operations: slow retries, degraded incidents instead of 500s, near-instant once open, CIRCUIT_CLOSED after restart.'],
         go: [['platform', 'Platform'], ['incidents', 'Incidents'], ['operations', 'Operations']], files: ['docs/patterns.md', 'libs/common/http_client.py'], cmd: 'python scripts/break_asset_service.py' },
-      { title: '6. Security event collection', points: ['Live stack logs: every request, auth decision and inter-service call emits one event in the soc-events.md schema.', 'Click a correlation ID to follow one workflow across all three services.', 'Grafana shows the request and authentication-failure dashboard filling.'],
+      { title: '6. Security event collection', points: ['Live stack: every request, auth decision and inter-service call emits one event in the soc-events.md schema.', 'Click a correlation ID to follow one workflow across all three services.', 'Grafana shows the request and authentication-failure dashboard filling.'],
         go: [['events', 'Security events', { source: 'live' }], ['overview', 'Overview (Grafana link)']], files: ['docs/soc-events.md'], cmd: 'docker compose -f deploy/docker-compose.yml logs | grep <correlation id>' },
     ],
   },
@@ -1043,7 +1043,7 @@ function sourceToggle(id, value, withNormal = false) {
   const sources = [
     ['capture', 'inventory_2', 'Captured attack'],
     ...(withNormal ? [['normal', 'verified_user', 'Normal workflow']] : []),
-    ...(isPublic() ? [] : [['live', 'sensors', 'Live stack logs']]),
+    ...(isPublic() ? [] : [['live', 'sensors', 'Live stack']]),
   ];
   return `<div class="segmented" id="${id}" role="group" aria-label="Event source">
     ${sources.map(([key, glyph, label]) => `<button data-src="${key}" class="${value === key ? 'selected' : ''}">${icon(glyph, 'icon-sm')}${label}</button>`).join('')}
@@ -1054,7 +1054,7 @@ async function renderEvents(el) {
   const filter = { source: 'capture', eventType: '', service: '', user: '', correlationId: '', ...state.eventFilter };
   state.eventFilter = {};
   el.innerHTML = `
-    <p class="page-intro">The security events the detection rules read: one for each request, sign-in decision and call between services. <b>Captured attack</b> is a recorded attack on a test copy. <b>Normal workflow</b> is an ordinary day's work, on which the rules should stay quiet.${isPublic() ? '' : ' <b>Live stack logs</b> reads the running containers.'}</p>
+    <p class="page-intro">The security events the detection rules read: one for each request, sign-in decision and call between services. <b>Captured attack</b> is a recorded attack on a test copy. <b>Normal workflow</b> is an ordinary day's work, on which the rules should stay quiet.${isPublic() ? '' : ' <b>Live stack</b> is what the running services have reported, newest first.'}</p>
     <div class="section-head">
       ${sourceToggle('ev-src', filter.source, true)}
       <div class="row">
@@ -1123,7 +1123,7 @@ async function renderEvents(el) {
 /* ---------- Detection & alerts ---------- */
 
 async function renderAlerts(el) {
-  const view = { source: 'capture', status: '' };
+  const view = { source: homeSource(), status: '' };
   el.innerHTML = `
     <p class="page-intro">Detection rules read the collected events and raise alerts. Run detection, review the rule catalogue, and work each alert from OPEN to ACKNOWLEDGED to CLOSED.${isPublic() ? ' Your alerts are your own: other visitors cannot see or change them.' : ''}</p>
     <div class="card elevated stack">
@@ -1132,7 +1132,7 @@ async function renderAlerts(el) {
         ${sourceToggle('al-src', view.source, true)}
         <button class="btn btn-filled" id="al-run">${icon('bolt')}Run all rules</button>
       </div>
-      <div id="al-run-out" class="body-small muted">Running again replaces the previous evaluation.</div>
+      <div id="al-run-out" class="body-small muted"></div>
     </div>
 
     <div class="section">
@@ -1148,7 +1148,9 @@ async function renderAlerts(el) {
     </div>`;
 
   async function loadAlerts() {
-    const r = await api(`/api/v1/alerts${view.status ? `?status=${view.status}` : ''}`);
+    const source = view.source;
+    const r = await api(alertsPath(view.status, source));
+    if (source !== view.source || !$('#al-table')) return;
     if (!r.ok) { $('#al-table').innerHTML = errorBanner(errorText(r)); return; }
     updateAlertBadge();
     $('#al-table').innerHTML = r.data.length ? `
@@ -1163,12 +1165,12 @@ async function renderAlerts(el) {
             <td class="num">${a.relatedEvents.length}</td>
             <td class="body-small nowrap">${fmtTime(a.timestamp)}</td>
           </tr>`).join('')}</tbody></table></div>`
-      : emptyState('notifications_off', view.status ? `No ${view.status} alerts` : 'No alerts yet', 'Run detection above to evaluate the rules over the event stream.');
+      : emptyState('notifications_off', view.status ? `No ${view.status} alerts` : 'No alerts yet', view.source === 'live' ? 'The rules run by themselves every few seconds. Five failed sign-ins are enough to raise one.' : 'Run detection above to evaluate the rules over the event stream.');
     $$('tr[data-id]', el).forEach((tr) => { tr.onclick = () => openAlert(tr.dataset.id); });
   }
 
   async function openAlert(alertId) {
-    const [ra, re] = await Promise.all([api(`/api/v1/alerts/${encodeURIComponent(alertId)}`), api(`/console/api/soc/alerts/${encodeURIComponent(alertId)}/events?source=${view.source}`)]);
+    const [ra, re] = await Promise.all([api(alertsPath('', view.source, `/${encodeURIComponent(alertId)}`)), api(`/console/api/soc/alerts/${encodeURIComponent(alertId)}/events?source=${view.source}`)]);
     if (!ra.ok) { snackbar(errorText(ra)); return; }
     const a = ra.data;
     const events = re.ok ? re.data : [];
@@ -1188,7 +1190,7 @@ async function renderAlerts(el) {
     $$('[data-st]', host).forEach((b) => {
       b.onclick = async () => {
         if (b.dataset.st === a.status) return;
-        const r = await api(`/api/v1/alerts/${encodeURIComponent(alertId)}/status`, { method: 'PATCH', body: { status: b.dataset.st } });
+        const r = await api(alertsPath('', view.source, `/${encodeURIComponent(alertId)}/status`), { method: 'PATCH', body: { status: b.dataset.st } });
         if (!r.ok) { snackbar(errorText(r)); return; }
         snackbar(`Alert ${b.dataset.st.toLowerCase()}.`);
         loadAlerts();
@@ -1196,15 +1198,25 @@ async function renderAlerts(el) {
       };
     });
     $('#al-ask', host).onclick = async () => {
-      // The graph loader mints its own alert ids, so ask about the graph's
-      // alert from the same rule rather than this in-memory one.
-      const alerts = await loadGraphAlerts();
-      const match = alerts && alerts.find((g) => g.ruleName === a.ruleName);
+      // The graph may not hold this alert, e.g. after only a recording was run
+      // here; one from the same rule answers the same question.
+      const alerts = (await loadGraphAlerts(true)) || [];
+      const match = alerts.find((g) => g.alertId === a.alertId) || alerts.find((g) => g.ruleName === a.ruleName);
       state.pendingQuestion = match ? `Why was alert ${match.alertId} created and what should be done?`
         : `Which alerts affect ${a.affectedService || 'auth-service'}?`;
       closeOverlay();
       location.hash = '#/ask';
     };
+  }
+
+  /** Live alerts need no button: say so, and keep the table up to date. */
+  function showSource() {
+    const live = view.source === 'live';
+    $('#al-run').classList.toggle('hidden', live);
+    $('#al-run-out').textContent = live
+      ? 'soc-service runs the rules over the stack\'s events every few seconds. This table updates by itself.'
+      : 'Running again replaces the previous evaluation.';
+    loadAlerts();
   }
 
   async function loadRules() {
@@ -1219,7 +1231,7 @@ async function renderAlerts(el) {
       </div>`).join('');
   }
 
-  $$('#al-src button').forEach((b) => { b.onclick = () => { $$('#al-src button').forEach((x) => x.classList.toggle('selected', x === b)); view.source = b.dataset.src; }; });
+  $$('#al-src button').forEach((b) => { b.onclick = () => { $$('#al-src button').forEach((x) => x.classList.toggle('selected', x === b)); view.source = b.dataset.src; showSource(); }; });
   $$('#al-status .chip').forEach((c) => { c.onclick = () => { $$('#al-status .chip').forEach((x) => x.classList.toggle('selected', x === c)); view.status = c.dataset.status; loadAlerts(); }; });
   $('#al-run').onclick = async () => {
     const out = $('#al-run-out');
@@ -1235,12 +1247,28 @@ async function renderAlerts(el) {
     snackbar(`${d.alertsRaised} alerts raised from ${d.eventsEvaluated} events.`);
     loadAlerts();
   };
-  loadAlerts();
+  showSource();
   loadRules();
+  const table = $('#al-table');
+  const timer = setInterval(() => {
+    if (!table.isConnected) { clearInterval(timer); return; }
+    if (view.source === 'live' && !document.hidden) loadAlerts();
+  }, 5000);
+}
+
+/** Where this console looks first: its own stack, or the recording in the public demo. */
+function homeSource() {
+  return isPublic() ? 'capture' : 'live';
+}
+
+/** The address of one source's alerts, optionally only those with one status. */
+function alertsPath(status = '', source = homeSource(), id = '') {
+  const q = new URLSearchParams({ source, ...(status && { status }) });
+  return `/api/v1/alerts${id}?${q}`;
 }
 
 async function updateAlertBadge() {
-  const r = await api('/api/v1/alerts?status=OPEN');
+  const r = await api(alertsPath('OPEN'));
   const badge = $('#alert-badge');
   const n = r.ok ? r.data.length : 0;
   badge.textContent = n;
@@ -1769,6 +1797,7 @@ async function boot() {
   refreshStatus();
   updateAlertBadge();
   setInterval(refreshStatus, 30000);
+  if (!isPublic()) setInterval(updateAlertBadge, 15000);
   setInterval(renderUserChip, 60000);
 }
 

@@ -36,6 +36,7 @@ import httpx
 from fastapi import APIRouter
 
 from common.errors import DependencyUnavailableError, NotFoundError
+from common.tls import shared_tls_context
 
 from console import settings
 
@@ -47,12 +48,12 @@ _COMPOSE = [
     "-f", "deploy/docker-compose.yml",
 ]
 
-#: The containers the screen may stop and start: the three services and their
-#: three databases. The gateway, registry, observability and Neo4j are left
+#: The containers the screen may stop and start: the four services and their
+#: four databases. The gateway, registry, observability and Neo4j are left
 #: alone - stopping them would take the console's own view down with them.
 CONTROLLABLE = (
-    "auth-service", "incident-service", "asset-service",
-    "auth-db", "incident-db", "asset-db",
+    "auth-service", "incident-service", "asset-service", "soc-service",
+    "auth-db", "incident-db", "asset-db", "soc-db",
 )
 
 #: Each service's database: compose service name and the env variables naming
@@ -61,6 +62,7 @@ DATABASES = (
     ("auth-service", "auth-db", "AUTH_DB_USER", "auth_service", "AUTH_DB_NAME", "auth_db"),
     ("incident-service", "incident-db", "INCIDENT_DB_USER", "incident_service", "INCIDENT_DB_NAME", "incident_db"),
     ("asset-service", "asset-db", "ASSET_DB_USER", "asset_service", "ASSET_DB_NAME", "asset_db"),
+    ("soc-service", "soc-db", "SOC_DB_USER", "soc_service", "SOC_DB_NAME", "soc_db"),
 )
 
 #: Kong refuses past 60 requests a minute; 65 lands the tail of a burst on 429.
@@ -123,7 +125,9 @@ async def registry() -> dict[str, Any]:
              tags, checks}]}]}. 503 when Consul does not answer.
     """
     try:
-        async with httpx.AsyncClient(base_url=settings.CONSUL_URL, timeout=3.0) as client:
+        async with httpx.AsyncClient(
+            base_url=settings.CONSUL_URL, timeout=3.0, verify=shared_tls_context()
+        ) as client:
             catalogue = (await client.get("/v1/catalog/services")).json()
             names = sorted(name for name in catalogue if name != "consul")
             healths = await asyncio.gather(
@@ -297,7 +301,7 @@ async def gateway_probe(kind: str) -> dict[str, Any]:
     login = f"{settings.GATEWAY_URL}/api/v1/auth/login"
     wrong = {"username": settings.BOOTSTRAP_ADMIN_USERNAME, "password": "WRONG"}
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, verify=shared_tls_context()) as client:
             if kind == "no-token":
                 response = await client.get(f"{settings.GATEWAY_URL}/api/v1/incidents")
                 return {"kind": kind, "request": "GET /api/v1/incidents with no Authorization header",

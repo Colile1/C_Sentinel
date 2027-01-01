@@ -27,6 +27,12 @@ evidence rather than assert.
 | `router.py` | `GET /api/v1/alerts`, `GET /api/v1/alerts/{id}`, `PATCH /api/v1/alerts/{id}/status` | **built at step 16** |
 | `main.py` | Thin entry point: shared JSON logging, shared typed-error handlers, a liveness `/health`, the alert router. No database, no Consul — the SOC layer is an operator tool, not a member of the request path (D-30) | **built at step 16** |
 
+## Two places alerts are kept
+
+`services/soc-service` keeps the alerts of the running stack in its own database, in this schema and
+behind the same three routes. The store in this folder holds the alerts of one detection run over a
+saved file, for the console and the public demo.
+
 ## The store is in-process
 
 `AlertStore` mirrors `soc.collector.store.EventStore`: an append-and-query structure held for

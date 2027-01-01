@@ -16,7 +16,7 @@ Public mode needs `PUBLIC_MODE=true`, `CONSOLE_HOST`, and a graph with its own p
 
 It owns no business logic. Business calls go through the Kong gateway; the SOC, graph and RAG
 screens call the existing packages in-process; the Platform screen reads Consul and drives
-`docker compose` for six named containers only; the Operations screen runs the project's own
+`docker compose` for eight named containers only; the Operations screen runs the project's own
 scripts from a fixed catalogue. The Demo guide walks both demo scripts from inside the console. It binds to `127.0.0.1` only, and like the alert and graph
 services it is not on the request path and does not register with Consul (D-30).
 
@@ -32,7 +32,7 @@ services it is not on the request path and does not register with Consul (D-30).
 | `gateway_proxy.py` | Relays `/gateway/api/v1/*` to Kong unchanged |
 | `stack_status.py` | Health probes, the Neo4j Bolt check, tool links |
 | `platform_api.py` | Consul registry, containers with stop/start for the services and their databases, per-database tables, gateway probes |
-| `soc_api.py` | Events over three sources, rule catalogue, detection runs, an alert's cited events |
+| `soc_api.py` | Events over three sources, rule catalogue, detection runs over the recordings, the live alerts of `soc-service`, an alert's cited events |
 | `graph_api.py` | The six queries, graph counts, an alert's neighbourhood, GraphRAG |
 | `graph_load_api.py` | Reloading the graph (local only) |
 | `actions.py` | The runnable script catalogue |

@@ -60,6 +60,7 @@ the tab closes.
     ├── platform_api   /console/api/platform/* ──HTTP──▶ Consul, Kong (probes)
     │                                          ──subprocess──▶ docker compose ps / stop / start / exec psql
     ├── soc_api        /console/api/soc/*   ──in-process──▶ soc.collector, soc.rules, AlertStore
+    │                                       ──HTTP──▶ soc-service :8004, for the live stack
     ├── alert router   /api/v1/alerts       (soc.alert_service.router, mounted unchanged)
     ├── graph_api      /console/api/graph/* ──in-process──▶ kg.cypher, kg.loader, rag ──Bolt──▶ Neo4j
     └── actions        /console/api/actions/* ──subprocess──▶ scripts/*.py, client/*.py, pytest
@@ -71,7 +72,7 @@ the tab closes.
 | `console/settings.py` | Every address the console talks to, read from the environment with the stack's host ports as defaults; loads `deploy/.env`; puts Docker Desktop's CLI on `PATH` the way `start.bat` does |
 | `console/gateway_proxy.py` | Relays the browser's business calls to Kong unchanged, returning status, body, `X-Correlation-ID` and the rate-limit headers |
 | `console/stack_status.py` | Parallel health probes for the Overview screen; the Neo4j Bolt check every graph call makes first; the tool links |
-| `console/platform_api.py` | Consul's registered instances and checks; the containers with their images; stop and start for the three services and their three databases only; each database's tables with exact row counts; the three gateway probes |
+| `console/platform_api.py` | Consul's registered instances and checks; the containers with their images; stop and start for the four services and their databases only; each database's tables with exact row counts; the three gateway probes |
 | `console/soc_api.py` | Event explorer with facets over three sources, rule catalogue, detection runs, and resolving an alert's `relatedEvents` back to full events |
 | `console/graph_api.py` | The six queries with their Cypher, node counts per label, an alert's neighbourhood for drawing, the graph's alert ids, and GraphRAG questions |
 | `console/actions.py` | The fixed catalogue of runnable scripts and the runner |
@@ -83,14 +84,14 @@ the tab closes.
 
 | Screen | What you can do | Project code it reaches |
 |--------|-----------------|-------------------------|
-| **Overview** | Health of all eight components; open incidents, assets, open alerts and captured events; the security workflow; links to Grafana, Prometheus, Consul, Neo4j Browser and each service's OpenAPI page | Each component's health endpoint; the gateway |
+| **Overview** | Health of all nine components; open incidents, assets, open alerts and security events; the security workflow; links to Grafana, Prometheus, Consul, Neo4j Browser and each service's OpenAPI page | Each component's health endpoint; the gateway |
 | **Demo guide** | Both demo walkthroughs as checklists: what to show at each step, buttons that jump to the screen that shows it, the files to have open in an editor, and the terminal command the script uses. Ticks are remembered in the browser | `console/static/app.js` (`DEMO_GUIDES`) |
 | **Incidents** | List, filter by status and severity, and search. Raise an incident against an asset, edit it, move its status, change its severity, and delete it (admin) | `incident-service` through Kong, which calls `asset-service` through `ResilientClient` |
 | **Assets** | List, filter by type, and search. Open an asset to see the incidents raised against it. Register, edit and remove assets (admin) | `asset-service` through Kong. Opening a CRITICAL asset emits `ASSET_ACCESSED` |
 | **Users** | List accounts and create users (admin) | `auth-service` through Kong |
 | **Platform** | Send the three gateway probes (no token: 401 from Kong; wrong password: 401 from auth-service; a 65-request burst whose tail turns 429). See every Consul-registered instance with its address and health checks. See every container with its state, image and published ports, and stop or start a service or its database. See each service's database and the only table in it | Consul's HTTP API; Kong; `docker compose` |
-| **Security events** | Browse the event stream from the captured attack, the normal workflow, or the live stack logs. Filter by type, service, user and correlation ID. Click a correlation ID to see every event in that request | `soc.collector` (`build_store`, `select_source`) |
-| **Detection & alerts** | Run all rules over any of the three sources (the normal workflow raises none); read the rule catalogue; move each alert from OPEN to ACKNOWLEDGED to CLOSED; see the events behind an alert; jump to GraphRAG about it | `soc.rules.catalogue`, `soc.rules.main.persist_alerts`, `soc.alert_service.router` |
+| **Security events** | Browse the event stream from the captured attack, the normal workflow, or the live stack. Filter by type, service, user and correlation ID. Click a correlation ID to see every event in that request | `soc.collector` (`build_store`, `select_source`) |
+| **Detection & alerts** | Watch the running stack's alerts appear by themselves, or run all rules over a recording (the normal workflow raises none); read the rule catalogue; move each alert from OPEN to ACKNOWLEDGED to CLOSED; see the events behind an alert; jump to GraphRAG about it | `soc.rules.catalogue`, `soc.rules.main.persist_alerts`, `soc.alert_service.router` |
 | **Knowledge graph** | Node and relationship counts; reload the graph (dry run optional); draw any alert's neighbourhood (user, events, alert, technique, then its controls, runbooks, vulnerabilities, target service and sub-techniques) and click a node for its properties; run q1 to q5 with parameter pickers and see each query's Cypher | `kg.loader.main`, `kg.cypher.queries`, `kg.loader.connection.run_query` |
 | **Ask GraphRAG** | Ask a question, or pick a suggestion built from real graph ids; try the two refusals; optional LLM phrasing; see the answer with all four evidence parts, the Cypher and the CLI rendering | `rag.generation.main.answer_question` |
 | **Operations** | Run the project's scripts and read their output: verify, seed, business workflow, failed-login burst, circuit-breaker drill, evidence captures, the Phase 2 workflow, and the unit tests suite by suite | `scripts/`, `client/`, `pytest` |
@@ -114,22 +115,23 @@ lands on the security event stream exactly as a `client/api_client.py` call woul
 call. Kong passes a client-chosen ID through unchanged, so the ID in the Request trace is the one
 all three services logged. That is what makes the trace-to-events lookup work.
 
-**The alert service's router is mounted unchanged.** The console and `/api/v1/alerts` share one
-in-process `AlertStore`. The alerts a detection run stores are therefore served and updated by
+**The alert service's router is mounted unchanged.** With `?source=live` it serves `soc-service`'s
+alerts. Otherwise the console and `/api/v1/alerts` share one in-process `AlertStore`. The alerts a detection run stores are therefore served and updated by
 the alert service's own, already-tested endpoints, not by a second copy of them.
 
-**A detection re-run replaces the alerts.** `new_alert_id()` mints a random ID per firing, so
-evaluating the same events twice would hold every alert twice. `AlertStore` gained `clear()` for
-this, with its own test; the console clears the store before persisting a new evaluation.
+**A detection re-run replaces the alerts.** The console clears the store before keeping a new
+evaluation, so the same events never leave every alert twice. An alert from a recording gets the same
+ID the graph loader gives it. Live alerts need no run: `soc-service` raises them, and the table
+refreshes every five seconds.
 
 **Three event sources, chosen per screen.** "Captured attack" is the committed attack capture and
 needs no Docker. "Normal workflow" is the committed capture of an ordinary business workflow,
-which shows the rules staying quiet (0 alerts). "Live stack logs" is `docker compose logs`. All
-three resolve through `soc.collector.main.select_source`, the function the CLIs use, so the
+which shows the rules staying quiet (0 alerts). "Live stack" is what `soc-service` has stored, and
+needs the stack. All three resolve through `soc.collector.main.collect`, the function the CLIs use, so the
 console cannot read events differently from them.
 
-**The Platform screen can only stop what is safe to stop.** Stop and start are limited to the three
-services and their three databases, which are the containers the registry, Database per Service
+**The Platform screen can only stop what is safe to stop.** Stop and start are limited to the four
+services and their databases, which are the containers the registry, Database per Service
 and circuit-breaker demonstrations need. The gateway, Consul, Prometheus, Grafana and Neo4j are
 refused with a 404, because stopping any of them would take the console's own view down with it.
 Docker is driven with the same `docker compose --env-file deploy/.env -f deploy/docker-compose.yml`

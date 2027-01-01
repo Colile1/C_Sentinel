@@ -6,6 +6,7 @@ and `soc.rules.main.persist_alerts` exactly as their CLIs do, and only shapes
 the results as JSON. The alert listing and status changes themselves are the
 alert service's own router, mounted in the same process by `console.main`, so
 the alerts a detection run stores here are the ones `/api/v1/alerts` serves.
+With `?source=live` those routes serve soc-service's alerts instead.
 
 Three event sources, matching the CLIs' `--file` and default modes:
   capture   the committed attack capture, docs/evidence/step15-attack-events.jsonl
@@ -13,8 +14,9 @@ Three event sources, matching the CLIs' `--file` and default modes:
   normal    the committed capture of an ordinary workflow,
             docs/evidence/step12-correlated-logs.jsonl - the rules should stay
             quiet on it (Phase 2 demo script, section 2)
-  live      `docker compose logs` of the running stack; not offered in public
-            mode, where there is no stack and no reason to run docker
+  live      what soc-service has stored. It runs the rules over these itself,
+            so there is nothing to run here, only its alerts to show. Not
+            offered in public mode, where there is no stack
 
 Author: Colile
 """
@@ -32,10 +34,12 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from common.errors import ValidationError
+from kg.loader.load_events import with_stable_ids
 
 from soc.alert_service.dependencies import get_alert_store
 from soc.alert_service.store import AlertStore
 from soc.collector.main import collect as collect_events
+from soc.collector.soc_service import SocServiceClient
 from soc.collector.store import EventStore
 from soc.rules.catalogue import all_rules, evaluate_all
 from soc.rules.main import latest_event_time, persist_alerts
@@ -68,7 +72,7 @@ class DetectionRequest(BaseModel):
 
 def refuse_live_in_public(request: Request, source: EventSource) -> None:
     """
-    Purpose: keep the public demo away from the Docker command line.
+    Purpose: keep the public demo to the committed recordings.
     Inputs:  request - reaches the console's mode. source - what was asked for.
     Output:  None.
     Raises:  `ValidationError` (422) for `live` in public mode.
@@ -77,20 +81,28 @@ def refuse_live_in_public(request: Request, source: EventSource) -> None:
         raise ValidationError("The public demo has no live events.", {"field": "source"})
 
 
+def local_alert_store(source: Annotated[str, Query(include_in_schema=False)] = "") -> Any:
+    """
+    Purpose: the alerts behind `/api/v1/alerts` on the operator's own console.
+    Inputs:  source - "live" for soc-service's.
+    Output:  soc-service's alerts, or the ones from the last run here.
+    """
+    return SocServiceClient() if source == EventSource.LIVE.value else get_alert_store()
+
+
 def collect(source: EventSource) -> EventStore:
     """
     Purpose: build a fresh event store from one source.
     Inputs:  source - capture, normal or live.
     Output:  the populated `EventStore`.
     Raises:  `ValidationError` (422) naming the problem when the source cannot
-             be read - most often Docker missing for `live`.
+             be read - most often the stack not running for `live`.
     """
     try:
         file = _SOURCE_FILES.get(source)
         path = Path(file) if file is not None else None
-        # The same resolution the CLIs use: a file when given, else docker logs
-        # plus Consul's failing health checks.
-        return collect_events(argparse.Namespace(file=path, stdin=False))
+        # The same resolution the CLIs use: a file when given, else soc-service.
+        return collect_events(argparse.Namespace(file=path, stdin=False, docker=False))
     except (RuntimeError, OSError, ValueError) as exc:
         raise ValidationError(
             f"could not collect events from the {source.value} source: {exc}",
@@ -166,17 +178,18 @@ def run_detection(
     """
     Purpose: the SOC workflow's detection stage - collect, evaluate, store.
              The store is cleared first, so a re-run replaces the previous
-             evaluation instead of duplicating it under fresh alert ids.
+             evaluation. An alert gets the id the graph loader gives it, so both
+             name it the same way.
     Inputs:  run - the event source. alert_store - whose alerts to replace.
     Output:  the run summary plus the alerts raised, newest first.
     """
-    refuse_live_in_public(request, run.source)
+    if run.source is EventSource.LIVE:
+        raise ValidationError(
+            "soc-service runs the rules over live events by itself.", {"field": "source"}
+        )
     store = collect(run.source)
-    if run.source in _SOURCE_FILES:
-        now = latest_event_time(store) or datetime.now(timezone.utc)
-    else:
-        now = datetime.now(timezone.utc)
-    alerts = evaluate_all(store, now)
+    now = latest_event_time(store) or datetime.now(timezone.utc)
+    alerts = with_stable_ids(evaluate_all(store, now))
     alert_store.clear()
     stored = persist_alerts(alerts, store, alert_store)
     return {

@@ -25,8 +25,8 @@ retrofit, no restructuring.
 - Protects the incident to asset dependency with a retry plus circuit breaker so a failing asset
   service degrades the response instead of cascading.
 - Exposes Prometheus metrics and health endpoints from every service, scraped and graphed centrally.
-- (Phase 2) Detects threats from the event stream, raises alerts, projects everything into Neo4j,
-  and answers questions over the graph with cited evidence.
+- (Phase 2) Detects threats by itself: `soc-service` receives every event, runs the rules every few
+  seconds and adds each alert to the Neo4j graph, where questions are answered with cited evidence.
 - Puts all of it behind one operator console in the browser: incidents, assets, users, the event
   stream, detection and alert triage, the knowledge graph, GraphRAG, the demo scripts, and a trace
   of every request's correlation ID.
@@ -42,6 +42,7 @@ retrofit, no restructuring.
 | `services/auth-service/` | Users, login, JWT issue and verify, failed-login events |
 | `services/incident-service/` | Incident CRUD, severity workflow, calls asset service |
 | `services/asset-service/` | Asset register, criticality, ownership |
+| `services/soc-service/` | Stores the security events, runs the detection rules by itself, keeps the alerts |
 | `observability/` | Prometheus, Grafana, and the centralised logging configuration |
 | `soc/` | **Phase 2** — event collector, detection rules, alert service |
 | `kg/` | **Phase 2** — Neo4j graph model, Cypher, loaders |
@@ -86,7 +87,7 @@ python scripts/run_tests.py auth soc                   # only these suites
 python -m pytest tests/integration                     # requires the stack to be up
 ```
 
-Use `run_tests.py` rather than a bare `pytest`: the three services all name their package `app`, so
+Use `run_tests.py` rather than a bare `pytest`: the services all name their package `app`, so
 each suite needs its own process.
 
 ## Reproducibility contract

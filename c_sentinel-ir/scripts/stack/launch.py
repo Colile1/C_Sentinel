@@ -1,8 +1,8 @@
 """
 launch.py - bring the stack up, wait for it, and fill it with demo data.
 
-Every step can be repeated: seeding skips what exists, and the graph holds only
-derived data, so it is cleared and rebuilt.
+Every step can be repeated: seeding skips what exists, and loading the graph
+creates only what is not there yet.
 
 Author: Colile
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from stack.shell import PROJECT_ROOT, VENV_PYTHON, compose, fail, read_env, run
+from stack.shell import PROJECT_ROOT, VENV_PYTHON, compose, fail, run
 
 _ATTACK_CAPTURE = PROJECT_ROOT / "docs" / "evidence" / "step15-attack-events.jsonl"
 _READY_WITHIN_SECONDS = 240
@@ -31,6 +31,8 @@ def start_containers(fresh: bool) -> None:
         fail("the images did not build.")
     if compose("up", "--build", "-d") != 0:
         fail("docker compose up failed.")
+    # `up` does not notice an edited configuration file; this re-reads it.
+    compose("kill", "-s", "SIGHUP", "prometheus", quiet=True)
 
 
 def wait_until_ready() -> None:
@@ -52,14 +54,12 @@ def wait_until_ready() -> None:
 
 def load_graph() -> bool:
     """
-    Purpose: rebuild the knowledge graph from the committed attack capture. It
-             is cleared first so alerts from earlier runs do not add up.
+    Purpose: put the committed attack capture into the knowledge graph, so there
+             is something to ask about before anything has happened. soc-service
+             adds live alerts to the same graph, so it is never cleared here.
     Inputs:  none.
     Output:  True when the graph loaded.
     """
-    password = read_env()["NEO4J_PASSWORD"]
-    compose("exec", "-T", "neo4j", "cypher-shell", "-u", "neo4j", "-p", password,
-            "MATCH (n) DETACH DELETE n", quiet=True)
     return _python("-m", "kg.loader.main", "--file", str(_ATTACK_CAPTURE)) == 0
 
 

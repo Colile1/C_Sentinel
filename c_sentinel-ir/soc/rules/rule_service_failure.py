@@ -170,6 +170,7 @@ class ServiceFailureRule(DetectionRule):
         last = events[-1]
         return self.build_alert(
             now=now,
+            subject=f"service:{service}",
             description=(
                 f"{service} is failing: {' and '.join(reasons)} within "
                 f"{int(DETECTION_WINDOW.total_seconds() // 60)} minutes."

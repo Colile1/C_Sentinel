@@ -6,7 +6,7 @@ whole catalogue against it and prints every alert in `Description: value` style.
 This is the command the demo runs after a scripted attack.
 
   python -m soc.rules.main --file docs/evidence/step15-attack-events.jsonl
-  python -m soc.rules.main                    # the running stack's logs
+  python -m soc.rules.main                    # the running stack's events
 
 `--now` pins the evaluation moment for a reproducible run over a captured file;
 without it the rules reason from the current clock, which is what a live run
@@ -20,12 +20,11 @@ from __future__ import annotations
 import argparse
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
 
 from soc.alert_service.dependencies import get_alert_store
 from soc.alert_service.models import Alert
 from soc.alert_service.store import AlertStore
-from soc.collector.main import collect
+from soc.collector.main import add_source_arguments, collect
 from soc.collector.store import EventStore, parse_timestamp
 from soc.rules.catalogue import all_rules, evaluate_all
 
@@ -111,17 +110,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         prog="soc.rules.main",
         description="Run the SOC detection rules over a collected event stream.",
     )
-    parser.add_argument(
-        "--file",
-        type=Path,
-        default=None,
-        help="read newline-JSON events from this file instead of docker",
-    )
-    parser.add_argument(
-        "--stdin",
-        action="store_true",
-        help="read events from standard input instead of docker",
-    )
+    add_source_arguments(parser)
     parser.add_argument(
         "--now",
         default=None,

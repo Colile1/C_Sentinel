@@ -192,3 +192,10 @@ def test_a_critical_asset_read_links_the_event_to_the_asset():
 
 def test_no_incident_events_means_no_incident_writes(event_store, alert_store):
     assert incidents(event_store, alert_store) == []
+
+
+def test_every_alert_of_the_attack_has_its_own_id():
+    """The per-user and per-address findings of one attack are two alerts; with
+    one id between them, the graph kept only the second."""
+    _, alert_store = _attack_stores()
+    assert len(alert_store) == 5

@@ -128,6 +128,7 @@ class AbnormalRequestRateRule(DetectionRule):
         services = sorted({event.service_name for event in ordered})
         return self.build_alert(
             now=now,
+            subject=f"address:{source}",
             description=(
                 f"Abnormal request rate from {source}: {' and '.join(reasons)}, "
                 f"affecting {', '.join(services)}."

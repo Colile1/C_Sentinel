@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Iterable, Iterator
+from typing import Any, Iterable, Iterator
 
 from common.events import SecurityEvent
 
@@ -59,6 +59,28 @@ def _looks_like_event(obj: object) -> bool:
     return isinstance(obj, dict) and _EVENT_MARKER_KEY in obj
 
 
+def parse_event(obj: Any) -> SecurityEvent:
+    """
+    Purpose: turn one decoded JSON value into a `SecurityEvent`. Used for a log
+             line and for the events soc-service receives, so both accept exactly
+             the published schema.
+    Inputs:  obj - the decoded value.
+    Output:  a validated `SecurityEvent`.
+    Raises:  `MalformedEventError` naming what is wrong.
+    """
+    raw = json.dumps(obj, default=str)
+    if not isinstance(obj, dict):
+        raise MalformedEventError(raw, ValueError("not a JSON object"))
+    unknown = set(obj) - set(_ALIAS_TO_FIELD)
+    if unknown:
+        raise MalformedEventError(raw, ValueError(f"non-schema keys {sorted(unknown)}"))
+    by_field = {_ALIAS_TO_FIELD[key]: value for key, value in obj.items()}
+    try:
+        return SecurityEvent.model_validate(by_field)
+    except Exception as exc:  # pydantic.ValidationError and nothing wider
+        raise MalformedEventError(raw, exc) from exc
+
+
 def parse_event_line(raw_line: str) -> SecurityEvent | None:
     """
     Purpose: turn one raw log line into a `SecurityEvent`, or nothing.
@@ -79,16 +101,7 @@ def parse_event_line(raw_line: str) -> SecurityEvent | None:
     if not _looks_like_event(obj):
         return None
 
-    unknown = set(obj) - set(_ALIAS_TO_FIELD)
-    if unknown:
-        raise MalformedEventError(
-            stripped, ValueError(f"non-schema keys {sorted(unknown)}")
-        )
-    by_field = {_ALIAS_TO_FIELD[key]: value for key, value in obj.items()}
-    try:
-        return SecurityEvent.model_validate(by_field)
-    except Exception as exc:  # pydantic.ValidationError and nothing wider
-        raise MalformedEventError(stripped, exc) from exc
+    return parse_event(obj)
 
 
 def stream_events(lines: Iterable[str]) -> Iterator[SecurityEvent]:

@@ -1,9 +1,11 @@
 # soc/ — **Phase 2**
 
 The Security Operations Centre layer: collect the events Phase 1 already emits, detect suspicious
-patterns in them, and raise alerts. Do not build here until Deliverable 1 is submitted, but do not
-weaken its assumptions either — every design choice in Phase 1's event schema exists to make this
-folder buildable.
+patterns in them, and raise alerts.
+
+This folder holds the logic. `services/soc-service/` runs it without being asked: it stores the events,
+runs these rules every few seconds and keeps the alerts. The command-line tools here read from it, or
+from a saved file.
 
 ## Subfolders
 
@@ -21,8 +23,8 @@ Consul and the `/health` endpoints.
 
 ## Dependency direction
 
-`soc` imports `libs/common` for the event schema and nothing else. No Phase 1 service imports `soc`.
-Events flow one way: services emit, the collector consumes.
+`soc` imports `libs/common` for the event schema and nothing else. The three domain
+services never import `soc`; `soc-service` does. Events flow one way: services emit, this side consumes.
 
 Done when: a scripted attack produces events from all four sources, three rules fire on it, and each
 firing creates an alert in the specification's schema.

@@ -1,7 +1,7 @@
 # API documentation
 
 **Base URL:** `http://localhost:8000/api/v1` — the gateway. Every endpoint below is reached through
-it. Direct service ports (8001-8003) exist for inspection and are not part of the public API.
+it. Direct service ports (8001-8004) exist for inspection and are not part of the public API.
 
 Interactive OpenAPI documentation is generated per service by FastAPI at `/docs` on each service
 port; this file is the consolidated catalogue across all services.
@@ -51,6 +51,7 @@ without the permission gets `403` in the services' error shape.
 | Change an incident | own only | yes | yes |
 | Register or change assets | no | yes | yes |
 | Delete, manage users | no | no | yes |
+| View security events, change alerts | no | yes | yes |
 
 A service calling another service uses its own short-lived token with a read-only `service` role,
 which no account can be given.
@@ -268,6 +269,19 @@ filter. `404` on an unknown id. Reading a `CRITICAL` asset emits one `ASSET_ACCE
 `PUT` needs analyst or admin, carries only the fields being changed and returns `200` with the
 updated asset. `DELETE` needs admin and returns `204`. Both return `403` for a role that may not and
 `404` on an unknown id.
+
+## soc-service
+
+Not behind the gateway. It answers on `http://127.0.0.1:8004`, for the operator's tools on this machine.
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| POST | `/api/v1/events` | `X-Ingest-Token` | Receive a batch of security events from Kong and the services |
+| GET | `/api/v1/events` | bearer, analyst or admin | List events by `eventType`, `service`, `user` or `correlationId` |
+| GET | `/api/v1/alerts`, `/api/v1/alerts/{id}` | bearer, analyst or admin | Read alerts, by `severity`, `affectedService` and `status` |
+| PATCH | `/api/v1/alerts/{id}/status` | bearer, analyst or admin | Move an alert to `OPEN`, `ACKNOWLEDGED` or `CLOSED` |
+
+Events follow [soc-events.md](soc-events.md).
 
 ## Operational endpoints
 

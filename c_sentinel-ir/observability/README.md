@@ -10,7 +10,7 @@ These are supporting patterns, separate from the two architectural patterns desc
 
 | Folder | Purpose |
 |--------|---------|
-| `prometheus/` | `prometheus.yml` — scrape configuration targeting the `/metrics` endpoint of all three services and the gateway |
+| `prometheus/` | `prometheus.yml` — scrape configuration targeting the `/metrics` endpoint of all four services and the gateway |
 | `grafana/` | `datasource.yml` provisioning Prometheus, and `dashboards/sentinel.json` — request rate, error rate, latency, authentication failures, incidents created |
 | `logging/` | `README.md` explaining the centralised logging approach, plus `log_query_examples.md` — ready-to-run commands that show correlated events |
 
@@ -21,6 +21,9 @@ collects stdout, so `docker compose logs` is already a central view across all s
 extra infrastructure. Because every line carries `correlationId`, one workflow is retrievable
 across three services with a single grep — and because every security-relevant line is a
 `SecurityEvent`, the same stream is machine-readable input for Phase 2's collector.
+
+Each service also sends its events to `soc-service`, which keeps them in a database and runs the rules
+over them. The log stays the complete record: an event `soc-service` never received is still there.
 
 The specification lists Seq, ELK and Loki as options. Docker logs is explicitly acceptable, and it
 has the advantage of being demonstrable in one command rather than needing a second stack to be
@@ -37,8 +40,9 @@ harder to explain in a ten-minute demo than one that answers the brief line by l
 ## Integration
 
 Prometheus scrapes the services; nothing in the services depends on Prometheus being up. Grafana
-reads Prometheus only. In Phase 2, `soc/collector` reads the same log stream Docker already
-collects — it does not replace this folder, it consumes it.
+reads Prometheus only. `soc/collector --docker` reads the same log stream Docker already collects. Two
+counters show whether events reach `soc-service`: `sentinel_events_sent_total` and
+`sentinel_events_dropped_total`.
 
 Done when: all Prometheus targets are UP, the dashboard renders live data from a demo run, and one
 `docker compose logs | grep <correlation-id>` returns the events from all three services.

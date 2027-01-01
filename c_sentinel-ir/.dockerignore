@@ -29,10 +29,11 @@ services/*/tests/
 libs/common/tests/
 tests/
 
-# Phase 2 scaffolding - not part of any Phase 1 image
-soc/
-kg/
+# Not part of any service image. soc/ and kg/ are, but only of soc-service's.
 rag/
+console/
+soc/**/tests/
+kg/**/tests/
 
 # Docs, evidence, git
 docs/

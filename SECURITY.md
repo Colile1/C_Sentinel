@@ -33,6 +33,8 @@ that proves it, so a claim here cannot outlive the code.
 | Guessing passwords | 20 sign-in attempts a minute for each address, bcrypt, and a detection rule | `test_security_boundaries.py`, `soc/rules/` |
 | Learning which usernames exist from response times | An unknown user costs one password check too | `test_auth_service.py` |
 | Locking everybody out by using up the rate limit | Limits count per address | `test_security_boundaries.py` |
+| Feeding false events to the detection | `soc-service` accepts events only with a secret shared by Kong and the services | `services/soc-service/tests/` |
+| Slowing the system by attacking its watcher | Events are sent in the background, with a limited queue. Losing `soc-service` delays no request | `tests/integration/test_detection.py` |
 | Known holes in packages, committed secrets | `pip-audit` and `gitleaks` on every change | `.github/workflows/ci.yml` |
 
 Public IP addresses are shortened before they are logged (`203.0.113.9` becomes `203.0.113.0`).
@@ -47,7 +49,10 @@ Public IP addresses are shortened before they are logged (`203.0.113.9` becomes 
 - **Rate-limit counters live in memory**, so a gateway restart clears them.
 - **A visitor who deletes the cookie** gets a new workspace. Visitors without one share a single AI
   allowance, and the daily limit applies to everybody.
-- **Logs have no automatic expiry yet.** Usernames typed at a failed login are kept in them.
+- **Logs and stored events have no automatic expiry yet.** Usernames typed at a failed login are kept in them.
+- **All services share one secret for sending events**, so a service that is taken over could invent events.
+- **Events can be lost.** They wait in memory, so a service that crashes, or loses `soc-service` for long,
+  drops some. Dropped ones are counted, and the log still has them.
 - **The whole stack is not on the internet.** Only the console's public mode is built for that.
 
 ## Reporting a problem

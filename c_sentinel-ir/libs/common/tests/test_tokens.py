@@ -103,6 +103,13 @@ def test_expired_token_is_rejected() -> None:
     assert exc.value.status_code == 401
 
 
+def test_token_from_a_clock_slightly_ahead_is_accepted() -> None:
+    """A service whose clock runs behind must not refuse a fresh login."""
+    ahead = datetime.now(timezone.utc) + timedelta(seconds=5)
+    token = _issue(now=ahead)
+    assert decode_token(token, secret=SECRET, algorithm=ALGORITHM).sub == "analyst"
+
+
 def test_tampered_signature_is_rejected() -> None:
     """A token re-signed with another key is not ours."""
     forged = jwt.encode(

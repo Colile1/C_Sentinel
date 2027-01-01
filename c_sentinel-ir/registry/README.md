@@ -37,5 +37,5 @@ Depends on nothing. `libs/common/registry.py` talks to it; `gateway/` benefits f
 unreachable at startup, a service logs a warning and continues serving — discovery is not on the
 request path, and a registry outage must not take the application down.
 
-Done when: `GET localhost:8500/v1/agent/services` lists all three services with their addresses and
+Done when: `GET localhost:8500/v1/agent/services` lists all four services with their addresses and
 passing health checks, and stopping a service removes it from the list.
