@@ -26,6 +26,7 @@ from fastapi import APIRouter
 from common.tls import shared_tls_context
 
 from console import settings
+from console.links import browser_url
 
 router = APIRouter(prefix="/console/api", tags=["status"])
 
@@ -81,13 +82,14 @@ async def _check(client: httpx.AsyncClient, probe: Probe) -> ProbeResult:
     Inputs:  client - a shared async client; probe - what to check.
     Output:  a `ProbeResult`; never raises.
     """
+    link = browser_url(probe.link)
     try:
         response = await client.get(probe.url)
     except httpx.HTTPError as exc:
-        return ProbeResult(probe.name, probe.layer, probe.link, False,
+        return ProbeResult(probe.name, probe.layer, link, False,
                            f"no answer ({type(exc).__name__})")
     up = probe.any_status_is_up or response.status_code < 400
-    return ProbeResult(probe.name, probe.layer, probe.link, up,
+    return ProbeResult(probe.name, probe.layer, link, up,
                        f"HTTP {response.status_code}")
 
 
@@ -141,12 +143,12 @@ def console_config() -> dict[str, object]:
         "adminUsername": settings.BOOTSTRAP_ADMIN_USERNAME,
         "gatewayUrl": settings.GATEWAY_URL,
         "tools": [
-            {"name": "Grafana dashboards", "url": settings.GRAFANA_URL, "icon": "monitoring"},
-            {"name": "Prometheus targets", "url": f"{settings.PROMETHEUS_URL}/targets", "icon": "query_stats"},
-            {"name": "Consul registry", "url": f"{settings.CONSUL_URL}/ui", "icon": "hub"},
-            {"name": "Neo4j Browser", "url": f"{settings.NEO4J_BROWSER_URL}/browser/", "icon": "share"},
+            {"name": "Grafana dashboards", "url": browser_url(settings.GRAFANA_URL), "icon": "monitoring"},
+            {"name": "Prometheus targets", "url": browser_url(f"{settings.PROMETHEUS_URL}/targets"), "icon": "query_stats"},
+            {"name": "Consul registry", "url": browser_url(f"{settings.CONSUL_URL}/ui"), "icon": "hub"},
+            {"name": "Neo4j Browser", "url": browser_url(f"{settings.NEO4J_BROWSER_URL}/browser/"), "icon": "share"},
             *(
-                {"name": f"{name} OpenAPI", "url": f"{url}/docs", "icon": "api"}
+                {"name": f"{name} OpenAPI", "url": browser_url(f"{url}/docs"), "icon": "api"}
                 for name, url in settings.SERVICE_URLS.items()
             ),
         ],

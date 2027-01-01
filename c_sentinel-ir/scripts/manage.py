@@ -5,6 +5,7 @@ manage.py - set up, start and stop Sentinel-IR. Works on Windows, macOS, Linux.
     python scripts/manage.py start              # start, check, seed, load graph
     python scripts/manage.py start --workflow   # and run the demo workflow
     python scripts/manage.py start --fresh      # and rebuild the images first
+    python scripts/manage.py logins             # show this install's logins
     python scripts/manage.py stop               # stop, keep the data
     python scripts/manage.py stop --wipe        # stop and delete the data
 
@@ -42,6 +43,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     starting = commands.add_parser("start", help="start the stack and load the demo data")
     starting.add_argument("--workflow", "--seed", action="store_true")
     starting.add_argument("--fresh", action="store_true")
+    commands.add_parser("logins", help="show the logins of this install")
     stopping = commands.add_parser("stop", help="stop the stack")
     stopping.add_argument("--wipe", action="store_true", help="also delete the databases")
     return parser.parse_args(argv)
@@ -53,6 +55,11 @@ def main(argv: list[str]) -> int:
     # The steps print from their own processes; keep the headings in order.
     sys.stdout.reconfigure(line_buffering=True)
     args = _parse(argv)
+    if args.command == "logins":
+        if not ENV_FILE.is_file():
+            fail("run  python scripts/manage.py setup  first.")
+        print_logins()
+        return 0
     require_docker()
     if args.command == "stop":
         return compose("down", *(["-v"] if args.wipe else []))

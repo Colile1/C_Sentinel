@@ -31,6 +31,7 @@ services it is not on the request path and does not register with Consul (D-30).
 | `settings.py` | Addresses from the environment, `deploy/.env`, Docker Desktop on `PATH` |
 | `gateway_proxy.py` | Relays `/gateway/api/v1/*` to Kong unchanged |
 | `stack_status.py` | Health probes, the Neo4j Bolt check, tool links |
+| `links.py` | Turns a localhost link into the address a browser needs in GitHub Codespaces |
 | `platform_api.py` | Consul registry, containers with stop/start for the services and their databases, per-database tables, gateway probes |
 | `soc_api.py` | Events over three sources, rule catalogue, detection runs over the recordings, the live alerts of `soc-service`, an alert's cited events |
 | `graph_api.py` | The six queries, graph counts, an alert's neighbourhood, GraphRAG |

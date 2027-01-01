@@ -9,7 +9,15 @@ rules read those events and raise alerts. A knowledge graph links each alert to 
 matching attack technique in MITRE ATT&CK and the controls that reduce it. Ask why an alert fired and
 the answer uses only what the graph holds, or says that it does not know.
 
-## Run it
+## Try it
+
+- **[Live demo](https://sentinel-ir.onrender.com):** investigate a recorded attack. No account needed. It sleeps when
+  nobody uses it, so the first page can take up to a minute.
+- **[Full system in GitHub Codespaces](https://codespaces.new/Colile1/C_Sentinel):** your own private copy of
+  everything, on GitHub's free allowance. The first start takes several minutes. See
+  [.devcontainer](.devcontainer/README.md).
+
+## Run it on your own computer
 
 You need Python 3.11 and Docker.
 
