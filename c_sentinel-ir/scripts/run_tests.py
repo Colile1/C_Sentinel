@@ -28,7 +28,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 SUITES: dict[str, tuple[str, ...]] = {
-    "common": ("libs", "tests/contract"),
+    "common": ("libs", "tests/contract", "scripts/tests"),
     "auth": ("services/auth-service",),
     "incident": ("services/incident-service",),
     "asset": ("services/asset-service",),
