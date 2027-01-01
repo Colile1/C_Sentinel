@@ -635,4 +635,6 @@ details.disclose summary { cursor: pointer; padding: 8px 0; color: var(--md-prim
   .grid-4 { grid-template-columns: 1fr 1fr; }
   .stat-value { font-size: 28px; line-height: 36px; }
   .flow-arrow { display: none; }
+  .chip { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+  .chip .material-symbols-outlined { flex: none; }
 }
