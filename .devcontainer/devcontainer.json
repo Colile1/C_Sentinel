@@ -1,0 +1,25 @@
+{
+  "name": "Sentinel-IR",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
+  "onCreateCommand": "python c_sentinel-ir/scripts/manage.py --quiet setup",
+  "postStartCommand": "sh .devcontainer/start.sh",
+  "postAttachCommand": "python c_sentinel-ir/scripts/manage.py logins",
+  "forwardPorts": [8010, 3901, 7474, 8001, 8002, 8003, 8004, 8081, 8500, 9090],
+  "portsAttributes": {
+    "8010": { "label": "Sentinel-IR console", "onAutoForward": "openBrowserOnce" },
+    "3901": { "label": "Grafana", "onAutoForward": "silent" },
+    "7474": { "label": "Neo4j Browser", "onAutoForward": "silent" },
+    "8001": { "label": "auth-service", "onAutoForward": "silent" },
+    "8002": { "label": "incident-service", "onAutoForward": "silent" },
+    "8003": { "label": "asset-service", "onAutoForward": "silent" },
+    "8004": { "label": "soc-service", "onAutoForward": "silent" },
+    "8081": { "label": "Kong metrics", "onAutoForward": "silent" },
+    "8500": { "label": "Consul", "onAutoForward": "silent" },
+    "9090": { "label": "Prometheus", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}
