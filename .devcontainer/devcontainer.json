@@ -2,7 +2,7 @@
   "name": "Sentinel-IR",
   "image": "mcr.microsoft.com/devcontainers/python:3.11-bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {}
   },
   "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
   "onCreateCommand": "sh .devcontainer/wait-for-docker.sh && python c_sentinel-ir/scripts/manage.py --quiet setup",
