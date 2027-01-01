@@ -10,7 +10,7 @@ until docker info > /dev/null 2>&1; do
   tries=$((tries - 1))
   if [ "$tries" -le 0 ]; then
     echo "Error: Docker did not start within a minute."
-    docker info
+    tail -n 20 /tmp/dockerd.log
     exit 1
   fi
   sleep 1
