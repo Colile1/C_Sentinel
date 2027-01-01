@@ -1,2 +1,5 @@
 # A shortened sample token in docs/api.md, not a credential.
 c_sentinel-ir/docs/api.md:generic-api-key:48
+# Made-up values in tests: a correlation id and the name of a constant.
+c_sentinel-ir/soc/collector/tests/test_soc_service.py:generic-api-key:24
+c_sentinel-ir/services/soc-service/tests/conftest.py:generic-api-key:36
