@@ -65,6 +65,8 @@ def get_driver() -> Driver:
         _driver = GraphDatabase.driver(
             _setting("NEO4J_URI"),
             auth=(_setting("NEO4J_USER"), _setting("NEO4J_PASSWORD")),
+            # Otherwise every load logs that each constraint already exists.
+            notifications_min_severity="WARNING",
         )
     return _driver
 

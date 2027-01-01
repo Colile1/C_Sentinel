@@ -4,17 +4,15 @@ main.py - the collector entry point: stream, validate, store, summarise.
 Reads the Phase 1 event stream, builds an `EventStore` from it, and prints a
 `Description: value` summary. No detection logic lives here - that is step 15.
 
-Sources, in order of precedence:
+Sources:
+  (default)          the newest events soc-service has stored, which already
+                     include failing health checks
   --file PATH        read newline-JSON from a file (used by the offline
                      evidence capture and by tests)
-  (default)          run `docker compose -f deploy/docker-compose.yml logs
-                     --no-color --no-log-prefix` and read its output
-  --stdin            read `sys.stdin` (for `... logs -f | python -m
-                     soc.collector.main --stdin`)
-
-The live (docker) source also asks Consul which health checks are critical
-(`soc/collector/health.py`) and adds a `HEALTH_CHECK_FAILED` event for each, so
-a service too broken to log anything is still seen. `--no-health` skips that.
+  --stdin            read `sys.stdin`
+  --docker           read `docker compose logs`, for when soc-service was not
+                     running. Also asks Consul which health checks are critical
+                     (`soc/collector/health.py`); `--no-health` skips that.
 
 Author: Colile
 """
@@ -27,8 +25,10 @@ import sys
 from pathlib import Path
 from typing import Iterator
 
+from common.errors import SentinelError
 from soc.collector.health import health_events
 from soc.collector.reader import stream_events
+from soc.collector.soc_service import SocServiceClient
 from soc.collector.store import EventStore
 
 # The compose file, relative to the repository's c_sentinel-ir/ folder.
@@ -84,7 +84,8 @@ def select_source(args: argparse.Namespace) -> Iterator[str]:
     Purpose: pick the line source from the parsed arguments. Public because
              `soc.rules.main` takes the same `--file` / `--stdin` / docker
              options and must resolve them identically.
-    Inputs:  args - the parsed command line, carrying `file` and `stdin`.
+    Inputs:  args - the parsed command line. Not for the soc-service source,
+             which has events rather than lines.
     Output:  an iterator of raw log lines.
     """
     if args.file is not None:
@@ -92,6 +93,27 @@ def select_source(args: argparse.Namespace) -> Iterator[str]:
     if args.stdin:
         return iter(sys.stdin)
     return _lines_from_docker()
+
+
+def add_source_arguments(parser: argparse.ArgumentParser) -> None:
+    """
+    Purpose: the source options every tool that reads events offers.
+    Inputs:  parser - the tool's own parser.
+    Output:  None; the options are added to it.
+    """
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--file", type=Path, default=None,
+                        help="read newline-JSON events from this file instead of soc-service")
+    source.add_argument("--stdin", action="store_true", help="read events from standard input")
+    source.add_argument("--docker", action="store_true", help="read events from docker compose logs")
+    parser.add_argument("--no-health", action="store_true",
+                        help="with --docker, do not add Consul health-check failures")
+
+
+def reads_soc_service(args: argparse.Namespace) -> bool:
+    """Purpose: whether these arguments mean the running soc-service.
+    Inputs: args. Output: True when no other source was named."""
+    return args.file is None and not args.stdin and not args.docker
 
 
 def _print_summary(store: EventStore) -> None:
@@ -126,17 +148,22 @@ def build_store(lines: Iterator[str]) -> EventStore:
 
 def collect(args: argparse.Namespace) -> EventStore:
     """
-    Purpose: build the store from the chosen source and, for the live source,
-             add the current health-check failures. Shared by the collector,
+    Purpose: build the store from the chosen source. Shared by the collector,
              the rule runner and the graph loader so all three see the same
              events.
-    Inputs:  args - parsed arguments carrying `file`, `stdin` and, optionally,
-             `no_health`.
+    Inputs:  args - parsed arguments, as `add_source_arguments` defines them.
     Output:  a populated `EventStore`.
+    Raises:  `RuntimeError` when the source cannot be read.
     """
+    if reads_soc_service(args):
+        store = EventStore()
+        try:
+            store.extend(SocServiceClient().events())
+        except SentinelError as exc:
+            raise RuntimeError(exc.message) from exc
+        return store
     store = build_store(select_source(args))
-    live = args.file is None and not args.stdin
-    if live and not getattr(args, "no_health", False):
+    if args.docker and not args.no_health:
         try:
             store.extend(health_events())
         except Exception as exc:  # noqa: BLE001 - health is additive, never fatal
@@ -154,22 +181,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         prog="soc.collector.main",
         description="Collect Phase 1 security events into a queryable store.",
     )
-    parser.add_argument(
-        "--file",
-        type=Path,
-        default=None,
-        help="read newline-JSON events from this file instead of docker",
-    )
-    parser.add_argument(
-        "--stdin",
-        action="store_true",
-        help="read events from standard input instead of docker",
-    )
-    parser.add_argument(
-        "--no-health",
-        action="store_true",
-        help="do not add Consul health-check failures to the live source",
-    )
+    add_source_arguments(parser)
     return parser.parse_args(argv)
 
 
