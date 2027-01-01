@@ -9,6 +9,7 @@
 CONSOLE=http://127.0.0.1:8010/health/live
 LOG=/tmp/sentinel-console.log
 
+sh "$(dirname "$0")/wait-for-docker.sh" || exit 1
 cd "$(dirname "$0")/../c_sentinel-ir" || exit 1
 
 python scripts/manage.py --quiet start

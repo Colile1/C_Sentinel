@@ -5,7 +5,7 @@
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
   "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
-  "onCreateCommand": "python c_sentinel-ir/scripts/manage.py --quiet setup",
+  "onCreateCommand": "sh .devcontainer/wait-for-docker.sh && python c_sentinel-ir/scripts/manage.py --quiet setup",
   "postStartCommand": "sh .devcontainer/start.sh",
   "postAttachCommand": "python c_sentinel-ir/scripts/manage.py logins",
   "forwardPorts": [8010, 3901, 7474, 8001, 8002, 8003, 8004, 8081, 8500, 9090],

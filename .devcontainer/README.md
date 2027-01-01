@@ -6,6 +6,7 @@ installing anything.
 | File | Purpose |
 |---|---|
 | `devcontainer.json` | The machine, its ports, and what runs when it is created, started and opened |
+| `wait-for-docker.sh` | Waits until Docker is ready, before setup and before each start |
 | `start.sh` | Starts the stack, then the console |
 
 - The first start installs packages and builds the images, which takes several minutes.
