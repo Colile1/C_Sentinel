@@ -35,7 +35,7 @@ later.
 |-------------|-----------|---------|--------------------|
 | `AUTH_SUCCESS` | auth-service | Valid login | baseline |
 | `AUTH_FAILED` | auth-service | Bad credentials | Rule 1 — multiple failed logins |
-| `UNAUTHORISED_ACCESS` | api-gateway | 401/403 on a protected route | Rule 2 — unauthorised endpoint access |
+| `UNAUTHORISED_ACCESS` | api-gateway | Kong itself refused a request with no valid token. A refusal by a service is in that service's own events | Rule 2 — unauthorised endpoint access |
 | `RATE_LIMIT_EXCEEDED` | api-gateway | 429 from the rate-limiting plugin | Rule 3 — abnormal request rate |
 | `REQUEST_RECEIVED` / `REQUEST_COMPLETED` | all services | Every request, in and out | baseline and rate analysis |
 | `INCIDENT_CREATED` | incident-service | New incident, carrying its severity | "creation of a high-priority incident" |
@@ -44,7 +44,16 @@ later.
 | `DEPENDENCY_FAILURE` | incident-service | A call to asset-service failed after retries | Rule 4 — service failure |
 | `CIRCUIT_OPENED` / `CIRCUIT_CLOSED` | incident-service | Breaker state change | Rule 4, and the pattern demo |
 | `SERVICE_ERROR` | all services | Unhandled 5xx | Rule 4 |
-| `HEALTH_CHECK_FAILED` | SOC collector, from Consul (named for the failing service) | A service's Consul health check is critical | Rule 4 — service failure |
+| `HEALTH_CHECK_FAILED` | `soc-service`, from Consul (named for the failing service), once per failure | A service's Consul health check is critical | Rule 4 — service failure |
+
+## How events travel
+
+Each event is written to the emitter's log and sent to `soc-service` under the same `eventId`. Sending
+happens in the background, so no request waits for it. A service holds up to 2000 events while
+`soc-service` is away, then drops and counts new ones; the log still has them. `soc-service` accepts events only
+with the shared `EVENT_INGEST_TOKEN`, ignores an `eventId` it already has, and keeps a malformed event
+aside with the reason instead of refusing the batch. It emits no events about its own requests, because
+each of those would create the next one.
 
 ## Worked example
 
