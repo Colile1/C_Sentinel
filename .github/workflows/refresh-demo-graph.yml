@@ -3,7 +3,8 @@
 # The free database pauses after a few days without use, and a daily load keeps
 # it awake. Every write is repeatable, so a reload changes nothing but the time
 # shown on the page. It does nothing until the repository variable
-# DEMO_GRAPH_ENABLED is "true" and the NEO4J_* secrets exist.
+# DEMO_GRAPH_ENABLED is "true" and the NEO4J_* secrets exist in the GitHub
+# environment named ".env".
 #
 # GitHub stops scheduled workflows after 60 days without a commit. It sends an
 # email first; one click there, or any commit, turns the schedule on again.
@@ -26,6 +27,7 @@ concurrency:
 jobs:
   load:
     if: vars.DEMO_GRAPH_ENABLED == 'true'
+    environment: .env
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
