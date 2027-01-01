@@ -3,8 +3,8 @@ verify_stack.py - the pre-demo preflight.
 
 Checks, in order and without changing anything:
   1. every Compose container is running and (where it has one) healthy;
-  2. all three services are registered in Consul with passing checks;
-  3. every Prometheus scrape target is UP;
+  2. all four services are registered in Consul with passing checks;
+  3. every service is a Prometheus scrape target, and every target is UP;
   4. the gateway answers on localhost:8000.
 
 Run it after start-up to confirm the stack is ready. It prints one `Description: value` line
@@ -34,7 +34,7 @@ GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://localhost:8000/api/v1")
 # login route (D-21): it is the one route with no jwt plugin, so a rejected
 # credential comes back as auth-service's own 401, which proves Kong resolved
 # the upstream rather than answering by itself.
-EXPECTED_SERVICES = ("auth-service", "incident-service", "asset-service")
+EXPECTED_SERVICES = ("auth-service", "incident-service", "asset-service", "soc-service")
 
 
 def _line(description: str, value: object) -> None:
@@ -77,7 +77,7 @@ def _check_containers() -> bool:
 
 def _check_consul() -> bool:
     """
-    Purpose: all three services are registered in Consul and their checks pass.
+    Purpose: all four services are registered in Consul and their checks pass.
     Inputs:  none.
     Output:  True when each expected service has at least one instance and no
              failing check.
@@ -123,6 +123,11 @@ def _check_prometheus() -> bool:
         return False
 
     ok = True
+    scraped = {target.get("labels", {}).get("job") for target in active}
+    for name in EXPECTED_SERVICES:
+        if name not in scraped:
+            _line(f"Prometheus target {name}", "MISSING")
+            ok = False
     for target in active:
         job = target.get("labels", {}).get("job", "?")
         health = target.get("health", "?")

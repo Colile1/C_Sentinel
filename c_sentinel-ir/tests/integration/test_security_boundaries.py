@@ -66,10 +66,12 @@ def _addresses_logged(compose, correlation_id: str) -> dict[str, set[str]]:
 
 
 def test_a_forged_address_is_not_recorded(anon_client, correlation_id, compose):
-    """Neither header lets a caller blame somebody else for a failed login, and
-    the gateway and the service record the same address."""
+    """Neither header lets a caller blame somebody else. Each refusal is reported
+    once, by whoever refused: here a login by the service, a missing token by the
+    gateway. Both must record the same address."""
     forged = {"X-Forwarded-For": FORGED_ADDRESS, "X-Real-IP": FORGED_ADDRESS}
     anon_client.post("/auth/login", json=WRONG_LOGIN, headers=forged)
+    anon_client.get("/assets", headers=forged)
     time.sleep(2)  # the container log driver writes behind the response
 
     logged = _addresses_logged(compose, correlation_id)

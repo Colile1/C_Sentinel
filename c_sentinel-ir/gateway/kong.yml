@@ -225,10 +225,11 @@ plugins:
   # never see live; UNAUTHORISED_ACCESS and RATE_LIMIT_EXCEEDED reached the
   # rules only through `--file`.
   #
-  # file-log writes to /dev/stdout, so the events land in `docker compose logs`
-  # beside the three services' own events and the existing collector source
-  # picks them up with no reader change - the source addition the step-14 note
-  # asked for.
+  # Two plugins write the same event. file-log puts it on /dev/stdout, beside the
+  # services' own events, for reading offline. http-log, at the end of this
+  # file, sends it to soc-service. The event id comes from $kong_request_id, so
+  # both copies carry the same one. nginx's own $request_id would not do: read
+  # from Lua, it is a new value every time.
   #
   # `custom_fields_by_lua` runs one sandboxed expression per key. Two things
   # about it are not obvious and both were verified against kong:3.7 here:
@@ -242,14 +243,16 @@ plugins:
   # `_prune` is keyed first only for readability; key order is not load-bearing,
   # since every expression runs before kong.log.serialize() is called.
   #
-  # Only refusals are emitted. A 200 through the gateway is already covered by
-  # the upstream service's own REQUEST_RECEIVED/REQUEST_COMPLETED pair, and
-  # emitting it here too would double-count Rule 3's volume signal.
+  # Only Kong's own refusals are emitted: `get_source() == "exit"` means a plugin
+  # answered. A 401 or 403 from a service is in that service's own events, and
+  # repeating it here made one failed login look like two offences. A 200 is
+  # left out for the same reason: the service's own REQUEST_RECEIVED and
+  # REQUEST_COMPLETED cover it, and Rule 3 would count it twice.
   - name: file-log
     config:
       path: /dev/stdout
       reopen: false
-      custom_fields_by_lua:
+      custom_fields_by_lua: &gateway_event
 
         # Drop Kong's own serialized payload. `correlation_id` is in this list
         # because the global correlation-id plugin injects it into the
@@ -271,23 +274,22 @@ plugins:
           return nil
 
         eventId: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if not (s == 401 or s == 403 or s == 429) then return nil end
-          return "evt-" .. string.format("%06x", math.random(0, 16777215))
-                        .. string.format("%06x", math.random(0, 16777215))
+          return "evt-" .. ngx.var.kong_request_id:sub(1, 12)
 
         timestamp: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if not (s == 401 or s == 403 or s == 429) then return nil end
           return os.date("!%Y-%m-%dT%H:%M:%SZ")
 
         serviceName: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 401 or s == 403 or s == 429 then return "api-gateway" end
           return nil
 
         eventType: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 429 then return "RATE_LIMIT_EXCEEDED" end
           if s == 401 or s == 403 then return "UNAUTHORISED_ACCESS" end
           return nil
@@ -296,31 +298,31 @@ plugins:
         # it is the rules that decide when a run of them is serious. Matches the
         # severities the step-15 fixture uses for the same two event types.
         severity: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 401 or s == 403 or s == 429 then return "MEDIUM" end
           return nil
 
         endpoint: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 401 or s == 403 or s == 429 then
             return kong.request.get_path()
           end
           return nil
 
         httpMethod: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 401 or s == 403 or s == 429 then
             return kong.request.get_method()
           end
           return nil
 
         statusCode: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 401 or s == 403 or s == 429 then return s end
           return nil
 
         message: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 429 then return "Request refused: rate limit exceeded." end
           if s == 401 or s == 403 then
             return "Request to " .. kong.request.get_path()
@@ -333,24 +335,19 @@ plugins:
         # workflow as the services' events. The fallback only covers a request
         # refused before that plugin ran.
         correlationId: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if not (s == 401 or s == 403 or s == 429) then return nil end
           return kong.request.get_header("X-Correlation-ID")
-                 or ("corr-gateway-" .. string.format("%08x", math.random(0, 2^31)))
+                 or ("corr-gateway-" .. ngx.var.kong_request_id:sub(1, 8))
 
-        # userId is the authenticated consumer where there is one. On a 401
-        # there is by definition no verified identity, so the field stays absent
-        # rather than being filled with an unverified claim.
-        userId: |
-          local c = kong.client.get_consumer()
-          if c then return c.username end
-          return nil
+        # There is no userId. Kong knows only the one consumer that every token
+        # belongs to, and naming it would make all callers look like one user.
 
         # A public address is masked before it is logged, by the same rule as
         # mask_ip in libs/common/client_address.py: IPv4 keeps three parts,
         # IPv6 keeps three groups, private ranges are left alone.
         sourceIp: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if not (s == 401 or s == 403 or s == 429) then return nil end
           local ip = kong.client.get_forwarded_ip()
           if ip:find(":", 1, true) then
@@ -364,7 +361,24 @@ plugins:
           return (ip:gsub("%d+$", "0"))
 
         affectedEntity: |
-          local s = kong.response.get_status()
+          local s = kong.response.get_source() == "exit" and kong.response.get_status()
           if s == 429 then return "rate-limit" end
           if s == 401 or s == 403 then return kong.request.get_path() end
           return nil
+
+  # The same event, sent to soc-service in batches from Kong's own queue, so no
+  # request waits for it. A permitted request adds an empty object, which
+  # soc-service skips. While soc-service is away Kong retries for a minute and
+  # keeps at most `max_entries`; the file-log copy is not affected.
+  - name: http-log
+    config:
+      http_endpoint: http://soc-service:8004/api/v1/events
+      timeout: 3000
+      headers:
+        X-Ingest-Token: __EVENT_INGEST_TOKEN__
+      queue:
+        max_batch_size: 100
+        max_coalescing_delay: 1
+        max_entries: 2000
+        max_retry_time: 60
+      custom_fields_by_lua: *gateway_event

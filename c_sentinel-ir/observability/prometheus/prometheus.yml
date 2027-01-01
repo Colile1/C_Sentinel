@@ -5,7 +5,7 @@
 # service.py); Kong exposes /metrics on its Admin API listener once the
 # `prometheus` plugin is enabled in gateway/kong.yml.
 #
-# The `job` label (auth-service, incident-service, asset-service, kong) is the
+# The `job` label (auth-service, incident-service, asset-service, soc-service, kong) is the
 # identifier every dashboard query groups on. No extra static `service` label is
 # set here: Kong's own metrics already carry a `service` label, and a static one
 # would collide with it and push Kong's real value to `exported_service`.
@@ -37,6 +37,13 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["asset-service:8003"]
+
+  # The other services count what they could not deliver to this one, as
+  # sentinel_events_dropped_total.
+  - job_name: soc-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["soc-service:8004"]
 
   # Kong publishes Prometheus metrics on its Admin API listener (:8081) when the
   # `prometheus` plugin is loaded. Gateway-side request counts and latencies,

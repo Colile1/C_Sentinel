@@ -14,8 +14,8 @@ exactly what makes it demonstrable.
 | `kong.yml` | The declarative configuration: services, routes, plugins, consumers. The single source of gateway truth |
 | `README.md` | This specification |
 
-The signing key is *not* in `kong.yml`; it is the placeholder `__JWT_SECRET__`, filled in at
-container start by `deploy/kong-entrypoint.sh`. See D-20 — the two forms that look like they should
+Neither secret is in `kong.yml`. The signing key and the token for sending events are the placeholders
+`__JWT_SECRET__` and `__EVENT_INGEST_TOKEN__`, filled in at container start by `deploy/kong-entrypoint.sh`. See D-20 — the two forms that look like they should
 do this instead (`${{ env ... }}` and a `{vault://env/...}` reference) both fail silently on
 Kong 3.7, leaving a gateway that starts healthy and rejects every valid token.
 
@@ -43,7 +43,10 @@ their routers under `/api/v1/...`, so the path is passed through unchanged.
 | `jwt` | Validates the HS256 token issued by auth-service at the edge, so a request without a valid token never reaches a domain service. A 401 raised *at the gateway* is the demo evidence that the gateway is doing work |
 | `rate-limiting` | 60/minute per client address on every route, and a stricter 20/minute on login, where password guessing lands. Counted by address because every signed-in user is the same Kong consumer, so a per-consumer limit would be one allowance shared by everybody. The address comes from the connection, or from `X-Forwarded-For` only when a proxy listed in `GATEWAY_TRUSTED_IPS` sent it. Exceeding it returns 429. The counter is per Kong node and resets when the container restarts, which is correct for a single-node demo stack |
 | `correlation-id` | Stamps `X-Correlation-ID` on every request and echoes it on the response, which is what threads one workflow through three services' logs |
-| `file-log` or `http-log` | *Not yet configured.* Gateway-level request logging into the shared event stream; the gateway is one of the four required event sources in Phase 2. Kong's proxy access log currently goes to stdout and is collected by Docker alongside the services' JSON logs, which satisfies Phase 1; the structured log plugin lands with the Phase 2 collector at step 14 |
+| `file-log` | Writes a security event to the container's log for each request Kong itself refused: no valid token, or too many requests. A refusal by a service is in that service's own events and is not repeated |
+| `http-log` | Sends the same event, under the same ID, to `soc-service` in batches from Kong's own queue, so no request waits for it. Kong retries for a minute while `soc-service` is away |
+
+There is no route to `soc-service`. Only the operator's tools on this machine read it.
 
 ## Integration
 

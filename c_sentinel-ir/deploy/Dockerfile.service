@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# deploy/Dockerfile.service - the one image build all three FastAPI services share.
+# deploy/Dockerfile.service - the one image build all four FastAPI services share.
 #
-# One Dockerfile, not three near-identical ones (deploy/README.md, the DRY rule).
+# One Dockerfile, not four near-identical ones (deploy/README.md, the DRY rule).
 # The service is selected at build time by the SERVICE_NAME argument, which names
 # a directory under services/. The build context is the repository root, because
 # every image needs libs/ and requirements.lock.txt as well as its own app/.
@@ -50,7 +50,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps .
 
 # --- runtime ---------------------------------------------------------------
-FROM python:3.11-slim AS runtime
+FROM python:3.11-slim AS service
 
 ARG SERVICE_NAME
 RUN test -n "$SERVICE_NAME" || (echo "SERVICE_NAME build arg is required" && false)
@@ -77,3 +77,10 @@ EXPOSE 8000
 
 # uvicorn serves the shared FastAPI shell built by common.service.create_service_app.
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${SERVICE_PORT:-8000}"]
+
+# --- soc-service -------------------------------------------------------------
+# The same image plus the detection rules and the graph loader, which only this
+# service uses. Compose picks it with `target: soc-service`.
+FROM service AS soc-service
+COPY soc/ ./soc/
+COPY kg/ ./kg/
