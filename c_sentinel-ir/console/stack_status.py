@@ -23,6 +23,8 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter
 
+from common.tls import shared_tls_context
+
 from console import settings
 
 router = APIRouter(prefix="/console/api", tags=["status"])
@@ -116,7 +118,9 @@ async def stack_status() -> dict[str, object]:
     Inputs:  none.
     Output:  {components: [...], up: n, total: n}.
     """
-    async with httpx.AsyncClient(timeout=settings.PROBE_TIMEOUT_SECONDS) as client:
+    async with httpx.AsyncClient(
+        timeout=settings.PROBE_TIMEOUT_SECONDS, verify=shared_tls_context()
+    ) as client:
         results = await asyncio.gather(*(_check(client, probe) for probe in PROBES))
     return {
         "components": [asdict(result) for result in results],
