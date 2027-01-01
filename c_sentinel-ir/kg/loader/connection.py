@@ -19,14 +19,14 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from neo4j import Driver, GraphDatabase
+from neo4j import READ_ACCESS, Driver, GraphDatabase
 
 from common.deploy_env import load_deploy_env
 
 load_deploy_env()
 
 _DEFAULTS = {
-    "NEO4J_URI": "bolt://localhost:7687",
+    "NEO4J_URI": "bolt://127.0.0.1:7687",
     "NEO4J_USER": "neo4j",
     "NEO4J_PASSWORD": "sentinel-graph",
     "NEO4J_DATABASE": "neo4j",
@@ -89,6 +89,10 @@ def run_query(cypher: str, **parameters: Any) -> list[dict[str, Any]]:
     Output:  a list of row dicts, one per record.
     """
     driver = get_driver()
-    with driver.session(database=database_name()) as session:
+    # Read access is enforced by the server, so nothing that goes through here
+    # can change the graph, whatever query it was given.
+    with driver.session(
+        database=database_name(), default_access_mode=READ_ACCESS
+    ) as session:
         result = session.run(cypher, **parameters)
         return [record.data() for record in result]

@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1.7
+# deploy/Dockerfile.console - the public demo: the console in public mode, in
+# one container that needs only a Neo4j address and password.
+#
+#   docker build -f deploy/Dockerfile.console -t sentinel-ir/console .
+#
+# The build context is c_sentinel-ir/. Dockerfile.console.dockerignore keeps
+# everything out of it except what is copied below.
+#
+# Author: Colile
+
+FROM python:3.11-slim AS builder
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+RUN python -m venv "$VIRTUAL_ENV"
+WORKDIR /build
+COPY requirements.lock.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.lock.txt
+COPY pyproject.toml ./
+COPY libs/ ./libs/
+RUN --mount=type=cache,target=/root/.cache/pip pip install --no-deps .
+
+FROM python:3.11-slim AS runtime
+RUN useradd --create-home --uid 10001 sentinel
+ENV VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PUBLIC_MODE=true \
+    CONSOLE_HOST=0.0.0.0 \
+    PORT=8010
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /app
+COPY soc/ ./soc/
+COPY kg/ ./kg/
+COPY rag/ ./rag/
+COPY console/ ./console/
+# The two recorded event streams are the demo's data.
+COPY docs/evidence/step12-correlated-logs.jsonl docs/evidence/step15-attack-events.jsonl ./docs/evidence/
+USER sentinel
+EXPOSE 8010
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD \
+    ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['PORT'] + '/health/live', timeout=4)"]
+CMD ["python", "-m", "console.main"]

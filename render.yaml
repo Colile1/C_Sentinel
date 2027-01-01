@@ -1,0 +1,32 @@
+# render.yaml - the public demo on Render's free plan.
+#
+# In Render: New > Blueprint > choose this repository. It asks for the four
+# NEO4J_* values, which are never written here. A commit to main goes live only
+# after CI has passed.
+#
+# Author: Colile
+
+services:
+  - type: web
+    name: sentinel-ir
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: c_sentinel-ir
+    dockerfilePath: ./deploy/Dockerfile.console
+    dockerContext: .
+    healthCheckPath: /health/live
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PUBLIC_MODE
+        value: "true"
+      - key: CONSOLE_HOST
+        value: 0.0.0.0
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USER
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: NEO4J_DATABASE
+        sync: false

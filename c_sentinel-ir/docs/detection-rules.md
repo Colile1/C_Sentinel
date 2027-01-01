@@ -5,7 +5,7 @@ purpose, input events, detection condition, severity, generated alert, and recom
 This document states all seven for each of the four rules.
 
 **Five of the seven are read out of the code, not restated from it.** `DetectionRule` in
-[soc/rules/base.py](../../soc/rules/base.py) declares `name`, `purpose`, `input_event_types`,
+[soc/rules/base.py](../soc/rules/base.py) declares `name`, `purpose`, `input_event_types`,
 `severity` and `recommended_action` as class attributes, so a rule cannot be written without
 stating them, and
 
@@ -34,7 +34,7 @@ marked resilience pattern feeding the SOC layer.
 
 ## Rule 1 — Multiple Failed Logins
 
-[soc/rules/rule_failed_logins.py](../../soc/rules/rule_failed_logins.py)
+[soc/rules/rule_failed_logins.py](../soc/rules/rule_failed_logins.py)
 
 | Property | Value |
 |----------|-------|
@@ -59,7 +59,7 @@ as the `userId`. That was fixed at build step 5 (D-11) precisely so this rule is
 
 ## Rule 2 — Unauthorised Endpoint Access
 
-[soc/rules/rule_unauthorised_access.py](../../soc/rules/rule_unauthorised_access.py)
+[soc/rules/rule_unauthorised_access.py](../soc/rules/rule_unauthorised_access.py)
 
 | Property | Value |
 |----------|-------|
@@ -87,7 +87,7 @@ to catch.
 
 ## Rule 3 — Abnormal Request Rate
 
-[soc/rules/rule_abnormal_rate.py](../../soc/rules/rule_abnormal_rate.py)
+[soc/rules/rule_abnormal_rate.py](../soc/rules/rule_abnormal_rate.py)
 
 | Property | Value |
 |----------|-------|
@@ -116,7 +116,7 @@ making more than thirty in a minute is already at half the gateway's ceiling.
 
 ## Rule 4 — Service Failure
 
-[soc/rules/rule_service_failure.py](../../soc/rules/rule_service_failure.py)
+[soc/rules/rule_service_failure.py](../soc/rules/rule_service_failure.py)
 
 | Property | Value |
 |----------|-------|
@@ -170,7 +170,7 @@ The silent direction is checked against a hand-built clean workflow fixture *and
 at build step 12**. Passing against data written for the test proves less than passing against data
 the system actually produced.
 
-Captured output: [docs/evidence/step15-detection-run.txt](../evidence/step15-detection-run.txt).
+Captured output: [docs/evidence/step15-detection-run.txt](evidence/step15-detection-run.txt).
 **94 unit tests** cover `soc/`, none needing a container, a network or a database.
 
 ## Where the alerts go next

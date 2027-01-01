@@ -10,6 +10,8 @@ disabled account alike.
 The caller is told the same thing in all three cases. Distinguishing "no such
 user" from "wrong password" in the response hands an attacker a free username
 oracle, and the event stream records the real reason for the SOC either way.
+The time taken must not tell them apart either, so every failing path performs
+exactly one password check.
 
 Pure business logic: it takes a repository and settings, and imports no
 FastAPI. That is what makes it testable against a fake repository with no
@@ -23,11 +25,11 @@ from __future__ import annotations
 from common.errors import AuthenticationError
 from common.events import EventType, Severity, build_event
 from common.logging import emit_event
+from common.tokens import issue_token
 
 from app.repositories.user_repository import UserRepository
 from app.schemas import Role
-from app.services.password_service import verify_password
-from app.services.token_service import decode_token, issue_token
+from app.services.password_service import spend_password_check, verify_password
 
 SERVICE_NAME = "auth-service"
 LOGIN_ENDPOINT = "/api/v1/auth/login"
@@ -77,10 +79,12 @@ class AuthService:
         user = self._users.get_by_username(username)
 
         if user is None:
+            spend_password_check(password)
             self._emit_failure(username, source_ip, correlation_id, "unknown_user")
             raise AuthenticationError(_FAILURE_MESSAGE, {"reason": "invalid_credentials"})
 
         if not user.is_active:
+            spend_password_check(password)
             self._emit_failure(username, source_ip, correlation_id, "account_disabled")
             raise AuthenticationError(_FAILURE_MESSAGE, {"reason": "invalid_credentials"})
 
@@ -113,21 +117,6 @@ class AuthService:
         )
 
         return token, Role(user.role), self._settings.jwt_expiry_minutes * 60
-
-    def verify(self, token: str):
-        """
-        Purpose: validate a presented token and return its claims, for
-                 `GET /api/v1/auth/verify`.
-        Inputs:  token - the raw JWT from the Authorization header.
-        Output:  the `TokenClaims`.
-        Raises:  `AuthenticationError` when the token is expired, tampered with
-                 or otherwise not ours.
-        """
-        return decode_token(
-            token,
-            secret=self._settings.jwt_secret,
-            algorithm=self._settings.jwt_algorithm,
-        )
 
     def _emit_failure(
         self,

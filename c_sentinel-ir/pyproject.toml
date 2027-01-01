@@ -20,3 +20,17 @@ package-dir = {"" = "libs"}
 [tool.setuptools.packages.find]
 where = ["libs"]
 include = ["common*"]
+
+[tool.ruff]
+line-length = 126
+target-version = "py311"
+
+[tool.ruff.lint]
+# Errors, unused names, likely bugs and security smells.
+select = ["E", "F", "B", "S"]
+# S603/S607: the scripts run docker and python with fixed argument lists.
+# S105/S106: these guess from variable names; gitleaks looks for real secrets.
+ignore = ["S603", "S607", "S105", "S106"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/test*/**" = ["S101"]

@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 # services/auth-service/ on the path so `import app.main` resolves whichever
@@ -37,9 +37,9 @@ from app.repositories.user_repository import UserRepository  # noqa: E402
 from app.routers.auth_router import router as auth_router  # noqa: E402
 from app.routers.dependencies import (  # noqa: E402
     get_auth_service,
-    get_service_settings,
     get_user_admin_service,
 )
+from app.services import password_service  # noqa: E402
 from app.services.auth_service import AuthService  # noqa: E402
 from app.services.user_admin_service import UserAdminService  # noqa: E402
 from app.services.password_service import hash_password  # noqa: E402
@@ -60,6 +60,22 @@ def _reset_logging():
     yield
     logging.getLogger().handlers.clear()
     logging.getLogger(EVENT_STREAM_LOGGER).handlers.clear()
+
+
+@pytest.fixture(autouse=True)
+def _cheap_bcrypt(request, monkeypatch):
+    """
+    Purpose: hash with bcrypt's minimum work factor, because the real one costs
+             nearly half a second per login and this suite logs in constantly.
+             The hashes are still genuine bcrypt. A test marked `real_bcrypt`
+             opts out, which is how the production factor itself is checked.
+    Inputs:  request, monkeypatch. Output: None.
+    """
+    password_service._placeholder_hash.cache_clear()
+    if "real_bcrypt" not in request.keywords:
+        monkeypatch.setattr(password_service, "BCRYPT_ROUNDS", 4)
+    yield
+    password_service._placeholder_hash.cache_clear()
 
 
 @pytest.fixture
@@ -245,7 +261,6 @@ def client(session_factory, test_settings: Settings):
 
     app.dependency_overrides[get_auth_service] = _override_service
     app.dependency_overrides[get_user_admin_service] = _override_admin_service
-    app.dependency_overrides[get_service_settings] = lambda: test_settings
 
     with TestClient(app) as test_client:
         yield test_client

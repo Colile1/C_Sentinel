@@ -22,7 +22,6 @@ def _create(client: TestClient, **overrides) -> dict:
         "title": "Suspicious login",
         "description": "Multiple failed logins from one IP.",
         "severity": "LOW",
-        "reported_by": "analyst",
         "asset_id": 1,
     }
     payload.update(overrides)
@@ -62,7 +61,6 @@ def test_invalid_severity_is_422_naming_the_field(api_client: TestClient) -> Non
             "title": "Suspicious login",
             "description": "Multiple failed logins from one IP.",
             "severity": "SEVERE",
-            "reported_by": "analyst",
             "asset_id": 1,
         },
     )

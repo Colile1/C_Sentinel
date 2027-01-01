@@ -7,6 +7,9 @@ Most were built at build step 12; the build step each of the others belongs to i
 
 | File | Responsibility |
 |------|----------------|
+| `manage.py` | `setup`, `start` and `stop` on Windows, macOS and Linux. The three `.bat` files call it, and so does CI. Its steps are in `stack/` |
+| `run_tests.py` | Every unit suite, each in its own process, with one exit code. Name suites to run only those |
+| `lock_requirements.py` | Rewrites both lock files from the installed packages, following only what the two requirements files name |
 | `seed_data.py` | Loads `data/seed/` through the public API — the two analyst users and the asset register — as the bootstrap admin. Idempotent: a 409 conflict is treated as already present, so it can be re-run mid-demo without a duplicate-key error |
 | `break_asset_service.py` | Stops `asset-service`, drives incident creation until the breaker opens, prints each response time, then restarts the service and waits for `CIRCUIT_CLOSED`. A quick, visible test of the circuit-breaker pattern |
 | `capture_breaker_evidence.py` | Drives `ResilientClient` against a dependency that is down and then recovers, printing each call's elapsed time and writing the security events. The offline twin of `break_asset_service.py`: it needs no Docker, so `docs/evidence/step8-*` is reproducible from a clean checkout while writing the report (step 8) |

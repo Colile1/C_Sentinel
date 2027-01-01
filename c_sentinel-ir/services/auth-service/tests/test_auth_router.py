@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import jwt
+import pytest
 from fastapi.testclient import TestClient
-from jose import jwt
 
 from common.correlation import CORRELATION_ID_HEADER
-
-from app.services.token_service import TOKEN_ISSUER
+from common.tokens import TOKEN_ISSUER
 
 SECRET = "test-secret-at-least-16-chars"
 
@@ -228,6 +228,25 @@ def test_analyst_cannot_create_a_user(
     assert response.json()["error"] == "AUTHORISATION_ERROR"
 
 
+def test_a_guest_account_can_be_created_but_manages_nobody(
+    client: TestClient, auth_header, test_password, do_login
+) -> None:
+    """The guest role exists, signs in, and is refused user management."""
+    created = client.post(
+        "/api/v1/auth/users",
+        json={
+            "username": "visitor",
+            "email": "visitor@example.com",
+            "password": test_password,
+            "role": "guest",
+        },
+        headers=auth_header(_token(do_login, client, "admin")),
+    )
+    assert created.status_code == 201
+    headers = auth_header(_token(do_login, client, "visitor"))
+    assert client.get("/api/v1/auth/users", headers=headers).status_code == 403
+
+
 def test_analyst_cannot_list_users(client: TestClient, auth_header, do_login) -> None:
     """The listing is admin-only too."""
     response = client.get("/api/v1/auth/users", headers=auth_header(_token(do_login, client)))
@@ -301,17 +320,18 @@ def test_malformed_email_is_422(
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize("role", ["superuser", "service"])
 def test_unknown_role_is_422(
-    client: TestClient, auth_header, test_password, do_login
+    client: TestClient, auth_header, test_password, do_login, role: str
 ) -> None:
-    """Only the two roles in the enum exist."""
+    """Only the account roles exist; `service` is not one a person can hold."""
     response = client.post(
         "/api/v1/auth/users",
         json={
             "username": "newcomer",
             "email": "newcomer@example.com",
             "password": test_password,
-            "role": "superuser",
+            "role": role,
         },
         headers=auth_header(_token(do_login, client, "admin")),
     )

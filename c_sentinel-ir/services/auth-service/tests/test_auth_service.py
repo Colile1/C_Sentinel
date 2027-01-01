@@ -13,14 +13,15 @@ Author: Colile
 
 from __future__ import annotations
 
+import jwt
 import pytest
-from jose import jwt
 
 from common.errors import AuthenticationError, ValidationError
+from common.tokens import decode_token
 
 from app.schemas import Role
+from app.services import password_service
 from app.services.auth_service import AuthService
-from app.services.token_service import decode_token
 
 SECRET = "test-secret-at-least-16-chars"
 
@@ -238,10 +239,26 @@ def test_create_user_rejects_a_weak_password(admin_service) -> None:
         )
 
 
-def test_verify_rejects_a_token_this_service_did_not_issue(
-    auth_service: AuthService
+@pytest.mark.parametrize("account", ["missing", "disabled", "wrong-password"])
+def test_every_failure_costs_one_password_check(
+    fake_users, auth_service: AuthService, user_factory, monkeypatch, account: str
 ) -> None:
-    """`verify` is the same decoder the routes use, so it refuses a forgery."""
-    forged = jwt.encode({"sub": "attacker", "role": "admin"}, "another-secret-entirely")
+    """
+    A login that skips the hash answers forty times faster, which tells an
+    attacker the name is not registered. This counts the checks rather than
+    timing them, so it cannot be flaky.
+    """
+    if account != "missing":
+        fake_users.create(user_factory(account, is_active=account != "disabled"))
+    checks = []
+    real_check = password_service.bcrypt.checkpw
+    monkeypatch.setattr(
+        password_service.bcrypt,
+        "checkpw",
+        lambda plain, hashed: checks.append(hashed) or real_check(plain, hashed),
+    )
+
     with pytest.raises(AuthenticationError):
-        auth_service.verify(forged)
+        _authenticate(auth_service, account, "not-the-password")
+
+    assert len(checks) == 1

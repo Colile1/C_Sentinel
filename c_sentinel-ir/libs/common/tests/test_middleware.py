@@ -163,14 +163,18 @@ class TestRequestEventPair:
 
         assert completed[0]["statusCode"] == 404
 
-    def test_the_client_ip_is_recorded(
+    def test_forged_identity_headers_are_ignored(
         self, client: TestClient, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Rate-based rules group by source address."""
+        """The rules group by address and user, so neither may be chosen by the
+        caller. `testclient` is the socket peer this client connects from."""
         configure_logging("asset-service")
-        client.get("/api/v1/assets", headers={"X-Forwarded-For": "203.0.113.7, 10.0.0.1"})
+        forged = {"X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6", "X-User-Id": "victim"}
+        client.get("/api/v1/assets", headers=forged)
 
-        assert _events(capsys)[0]["sourceIp"] == "203.0.113.7"
+        event = _events(capsys)[0]
+        assert event["sourceIp"] == "testclient"
+        assert event.get("userId") is None
 
     def test_platform_endpoints_emit_no_events(
         self, client: TestClient, capsys: pytest.CaptureFixture[str]

@@ -1,7 +1,6 @@
 # C_Sentinel-IR — Cybersecurity Incident Reporting Platform
 
-**Project:** ITRI623 Project 2026 — Microservices Application (Phase 1) and Knowledge Graph + RAG (Phase 2)
-**Author:** Colile Sibanda · North-West University, 2026
+**Author:** Colile Sibanda
 
 Sentinel-IR is a containerised microservices system for reporting and triaging cybersecurity
 incidents. Analysts authenticate through an auth service, raise incidents against organisational
@@ -54,26 +53,26 @@ retrofit, no restructuring.
 | `scripts/` | Seeding, demo-workflow, and evidence-capture scripts |
 | `data/seed/` | Seed data that makes the demo workflow meaningful |
 
-## Quick start (once built)
+## Quick start
+
+You need Python 3.11 and Docker. The same commands work on Windows, macOS and Linux:
 
 ```bash
-cp deploy/.env.example deploy/.env
-docker compose -f deploy/docker-compose.yml up --build -d
-docker compose -f deploy/docker-compose.yml ps        # every service healthy
-python scripts/seed_data.py                            # reads deploy/.env itself
-python client/demo_workflow.py                         # login -> raise incident -> link asset
-open http://localhost:8500                             # Consul: registered instances
-open http://localhost:3901                             # Grafana: request and auth metrics
+cd c_sentinel-ir
+python scripts/manage.py setup      # once: packages, and deploy/.env with random secrets
+python scripts/manage.py start      # start, wait until healthy, seed, load the graph
 ```
 
-On Windows, `setup.bat` then `start.bat` (in `c_sentinel-ir/`) take a fresh machine to a system ready
-to demonstrate: `setup.bat` rebuilds a broken `.venv`, installs `requirements.lock.txt` and
-`libs/common`, and generates `deploy/.env`; `start.bat` starts the stack, waits until every check in
-`verify_stack.py` passes, seeds the demo data, and reloads the Neo4j graph from the committed attack
-capture. `start.bat --workflow` also runs the business workflow once; `stop.bat` stops the stack.
-Both print the generated admin, Grafana and Neo4j logins at the end. `console.bat` then opens the
-operator console on http://127.0.0.1:8010, from which every feature can be driven and inspected
-(see `docs/console.md`).
+Both print this install's logins. Then open the console, using the environment `setup` created:
+
+```bash
+.venv/bin/python -m console.main            # macOS, Linux
+.venv\Scripts\python -m console.main        # Windows, or console.bat
+```
+
+It runs on http://127.0.0.1:8010 and reaches every feature (see `docs/console.md`). `start
+--workflow` also runs the business workflow once, and `stop` stops the stack and keeps its data. On
+Windows, `setup.bat`, `start.bat` and `stop.bat` do the same.
 
 The host-side scripts (seed, clients, integration tests, graph loader, RAG) read `deploy/.env`
 themselves through `libs/common/deploy_env.py`; a variable already exported in the shell still
@@ -82,14 +81,18 @@ wins.
 Run the tests:
 
 ```bash
-python -m pytest                                       # unit tests, no containers needed
-python -m pytest tests/integration -m integration      # requires the stack to be up
+python scripts/run_tests.py                            # every unit suite, no containers needed
+python scripts/run_tests.py auth soc                   # only these suites
+python -m pytest tests/integration                     # requires the stack to be up
 ```
+
+Use `run_tests.py` rather than a bare `pytest`: the three services all name their package `app`, so
+each suite needs its own process.
 
 ## Reproducibility contract
 
 Every demonstrated result is reproducible from three things: the committed
-`deploy/docker-compose.yml`, the pinned `requirements.txt`, and the commit hash. Service
+`deploy/docker-compose.yml`, the pinned `requirements.lock.txt`, and the commit hash. Service
 configuration comes only from environment variables declared in `deploy/.env.example` — no hidden
 local state, no manually created database rows. `scripts/seed_data.py` is the single source of demo
 data, and `client/demo_workflow.py` reproduces the business workflow end to end in one command.

@@ -24,18 +24,21 @@ from pathlib import Path
 
 from soc.alert_service.dependencies import get_alert_store
 from soc.alert_service.models import Alert
+from soc.alert_service.store import AlertStore
 from soc.collector.main import collect
 from soc.collector.store import EventStore, parse_timestamp
 from soc.rules.catalogue import all_rules, evaluate_all
 
 
-def persist_alerts(alerts: list[Alert], store: EventStore) -> int:
+def persist_alerts(
+    alerts: list[Alert], store: EventStore, alert_store: AlertStore
+) -> int:
     """
-    Purpose: hand every raised alert to the process-wide `AlertStore` the alert
-             API serves from, and confirm each one's `relatedEvents` resolve to
-             events actually in the collector's store - the step-16 "done when".
+    Purpose: hand every raised alert to the `AlertStore` the alert API serves
+             from, and confirm each one's `relatedEvents` resolve to events
+             actually in the collector's store - the step-16 "done when".
     Inputs:  alerts - the alerts the rules raised; store - the populated event
-             store they were raised from.
+             store they were raised from; alert_store - where to keep them.
     Output:  the number of alerts stored.
     Raises:  `ValueError` if an alert cites an event id the store does not hold,
              which would mean a rule built evidence that does not exist.
@@ -47,7 +50,7 @@ def persist_alerts(alerts: list[Alert], store: EventStore) -> int:
             raise ValueError(
                 f"alert {alert.alert_id} cites unknown event ids {sorted(dangling)}"
             )
-    return get_alert_store().extend(alerts)
+    return alert_store.extend(alerts)
 
 
 def latest_event_time(store: EventStore) -> datetime | None:
@@ -167,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
 
     alerts = evaluate_all(store, now)
     try:
-        stored = persist_alerts(alerts, store)
+        stored = persist_alerts(alerts, store, get_alert_store())
     except ValueError as exc:
         print(f"Detection failed: {exc}", file=sys.stderr)
         return 1

@@ -19,62 +19,16 @@ Author: Colile
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from kg.loader.connection import close_driver, get_driver, run_query
-from kg.loader.main import collect_writes, schema_statements
-from kg.loader.writes import apply
+from kg.loader.connection import run_query
 from rag.generation.main import DEMO_RULE_NAME, _first_alert_id, answer_question
 from rag.generation.templates import generate
 from rag.retrieval.retriever import retrieve
-from soc.collector.main import build_store
 
 from rag.tests.test_grounding import _claims, _evidence_vocabulary
 
 pytestmark = pytest.mark.neo4j
-
-_ATTACK_STREAM = (
-    Path(__file__).resolve().parents[2]
-    / "docs" / "evidence" / "step15-attack-events.jsonl"
-)
-
-
-def _neo4j_reachable() -> bool:
-    """Purpose: whether a Neo4j answers. Inputs: none. Output: bool."""
-    try:
-        get_driver().verify_connectivity()
-        return True
-    except Exception:  # noqa: BLE001 - any failure means "not available"
-        return False
-
-
-@pytest.fixture(scope="module")
-def loaded_graph():
-    """
-    Purpose: a Neo4j loaded from the committed attack capture, wiped first so
-             the run is deterministic. Skips the module if no server answers.
-    Inputs:  none.
-    Output:  yields nothing; the graph is the side effect.
-    """
-    if not _ATTACK_STREAM.exists():
-        pytest.skip("regenerate docs/evidence/step15-attack-events.jsonl")
-    if not _neo4j_reachable():
-        pytest.skip("no Neo4j at NEO4J_URI")
-
-    driver = get_driver()
-    with driver.session() as session:
-        session.run("MATCH (n) DETACH DELETE n")
-        for statement in schema_statements():
-            session.run(statement)
-        with _ATTACK_STREAM.open(encoding="utf-8") as handle:
-            store = build_store(handle)
-        for _name, writes in collect_writes(store):
-            apply(session, writes)
-    yield
-    close_driver()
-
 
 @pytest.fixture(scope="module")
 def failed_login_alert_id(loaded_graph) -> str:

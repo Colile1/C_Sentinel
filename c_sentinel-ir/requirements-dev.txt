@@ -1,0 +1,7 @@
+# Sentinel-IR - tools used to test and check the code, never shipped in an image.
+# The exact versions are in requirements-dev.lock.txt.
+
+pytest
+pytest-asyncio
+ruff
+pip-audit

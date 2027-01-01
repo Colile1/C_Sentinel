@@ -12,7 +12,6 @@ Author: Colile
 
 from __future__ import annotations
 
-import pytest
 
 from common import registry
 from common.config import Settings

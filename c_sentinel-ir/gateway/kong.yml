@@ -114,12 +114,11 @@ services:
 # `iss` claim, finds the jwt_secrets entry whose `key` equals it, and verifies
 # the signature with that entry's secret (D-10). So there is exactly one
 # consumer, and its credential key is the issuer string that
-# services/auth-service/app/services/token_service.py exports as TOKEN_ISSUER.
-# Those two strings must never be edited apart.
+# libs/common/tokens.py exports as TOKEN_ISSUER. Those two strings must never be
+# edited apart.
 #
-# The rate limit is attached to this consumer rather than globally, so it counts
-# authenticated callers, which is the abnormal-request-rate signal Phase 2's
-# Rule 3 reads.
+# Every signed-in user is this one consumer, which is why nothing below may
+# count "per consumer": that would be one shared allowance for everybody.
 
 consumers:
   - username: sentinel-ir-client
@@ -190,12 +189,28 @@ plugins:
   # Rule 3 needs to see. Counters live in the Kong node's memory, which is what
   # DB-less mode supports and is sufficient for a single-node demo stack.
   # 60/minute is deliberately low enough to trip with a short test loop.
+  #
+  # Counted per client address, so one person reaching the limit does not lock
+  # out the rest. The address is Kong's own view of the caller: the connection,
+  # or X-Forwarded-For only when a proxy listed in KONG_TRUSTED_IPS sent it.
   - name: rate-limiting
     config:
       minute: 60
       hour: 1000
       policy: local
-      limit_by: consumer
+      limit_by: ip
+      fault_tolerant: true
+      hide_client_headers: false
+
+  # A tighter limit on the login route, which replaces the global one there.
+  # Nobody signs in 20 times a minute by hand; a password guesser does.
+  - name: rate-limiting
+    route: auth-login
+    config:
+      minute: 20
+      hour: 300
+      policy: local
+      limit_by: ip
       fault_tolerant: true
       hide_client_headers: false
 
@@ -331,12 +346,22 @@ plugins:
           if c then return c.username end
           return nil
 
+        # A public address is masked before it is logged, by the same rule as
+        # mask_ip in libs/common/client_address.py: IPv4 keeps three parts,
+        # IPv6 keeps three groups, private ranges are left alone.
         sourceIp: |
           local s = kong.response.get_status()
-          if s == 401 or s == 403 or s == 429 then
-            return kong.client.get_forwarded_ip()
+          if not (s == 401 or s == 403 or s == 429) then return nil end
+          local ip = kong.client.get_forwarded_ip()
+          if ip:find(":", 1, true) then
+            return (ip:gsub("^(%x+:%x+:%x+):.*$", "%1::"))
           end
-          return nil
+          local b = tonumber(ip:match("^172%.(%d+)%."))
+          if ip:find("^10%.") or ip:find("^127%.") or ip:find("^192%.168%.")
+             or (b and b >= 16 and b <= 31) then
+            return ip
+          end
+          return (ip:gsub("%d+$", "0"))
 
         affectedEntity: |
           local s = kong.response.get_status()

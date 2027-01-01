@@ -8,7 +8,7 @@ while watching the demo, so it also carries criteria 6 and 7 in written form.
 
 | Part | Requirement (verbs verbatim) | Marks | Full-marks answer needs | Status |
 |---|---|---|---|---|
-| Header | "Name and student ID" | gate | Colile Sibanda on page 1, visible without scrolling | ☐ |
+| Header | "Name and student ID" | gate | Both on page 1 of the submitted copy, visible without scrolling | ☐ |
 | B1 | "Brief description of system functionality (**one paragraph**)" | part of 15% | Exactly one paragraph. Names the three services, the gateway, what a user actually does end to end. No bullet list. | ☐ |
 | B2a | "**All** endpoint URLs" | part of 15% | Every endpoint in the system listed **inside this document** — not a cross-reference to another file. 15 domain endpoints + 3 operational. | ☐ |
 | B2b | "The base URL" | part of 15% | Base URL stated explicitly and formatted like the sheet's example | ☐ |

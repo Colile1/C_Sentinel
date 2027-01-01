@@ -19,9 +19,11 @@ from __future__ import annotations
 
 from typing import Callable
 
-from common.errors import NotFoundError
+from common.errors import AuthorisationError, NotFoundError
 from common.events import EventType, Severity, build_event
 from common.logging import emit_event
+from common.permissions import Permission, role_allows
+from common.tokens import TokenClaims
 
 from app.models import Incident
 from app.repositories.incident_repository import IncidentRepository
@@ -62,7 +64,10 @@ class IncidentService:
         """
         incident = self._incidents.get(incident_id)
         if incident is None:
-            raise self._not_found(incident_id)
+            raise NotFoundError(
+                f"No incident with id {incident_id}.",
+                {"field": "incident_id", "value": incident_id},
+            )
         return incident
 
     def list(
@@ -77,11 +82,12 @@ class IncidentService:
         return self._incidents.list(status, severity)
 
     def create(
-        self, payload: IncidentCreate, *, correlation_id: str
+        self, payload: IncidentCreate, *, reported_by: str, correlation_id: str
     ) -> Incident:
         """
         Purpose: raise a new incident against a named asset.
         Inputs:  payload - the validated creation request.
+                 reported_by - the verified username of the caller.
                  correlation_id - the current request's id, for the asset
                                   lookup and the emitted event.
         Output:  the persisted incident, its asset name snapshotted from
@@ -96,7 +102,7 @@ class IncidentService:
             description=payload.description,
             severity=payload.severity.value,
             status=Status.OPEN.value,
-            reported_by=payload.reported_by,
+            reported_by=reported_by,
             asset_id=payload.asset_id,
             asset_name_snapshot=asset.name,
         )
@@ -104,24 +110,31 @@ class IncidentService:
         self._emit_created(created, correlation_id)
         return created
 
-    def update(self, incident_id: int, payload: IncidentUpdate) -> Incident:
+    def update(
+        self, incident_id: int, payload: IncidentUpdate, *, caller: TokenClaims
+    ) -> Incident:
         """
         Purpose: change one or more fields of an existing incident.
         Inputs:  incident_id - the incident's primary key.
                  payload - the fields to change; unset fields are left as is.
+                 caller - who is asking.
         Output:  the updated incident.
-        Raises:  `NotFoundError` (404) when no such incident exists.
+        Raises:  `NotFoundError` (404) when no such incident exists;
+                 `AuthorisationError` (403) when the caller may not change it.
         """
-        incident = self._incidents.get(incident_id)
-        if incident is None:
-            raise self._not_found(incident_id)
+        incident = self._changeable(incident_id, caller)
         changes = payload.model_dump(exclude_unset=True)
         if "status" in changes:
             changes["status"] = changes["status"].value
         return self._incidents.update(incident, changes)
 
     def change_severity(
-        self, incident_id: int, new_severity: str, *, correlation_id: str
+        self,
+        incident_id: int,
+        new_severity: str,
+        *,
+        caller: TokenClaims,
+        correlation_id: str,
     ) -> Incident:
         """
         Purpose: move an incident to a new severity, emitting
@@ -130,17 +143,19 @@ class IncidentService:
         Inputs:  incident_id - the incident's primary key.
                  new_severity - the target severity, already validated as one
                                 of the four values by `SeverityChange`.
+                 caller - who is asking.
                  correlation_id - the current request's id, for the event.
         Output:  the updated incident.
-        Raises:  `NotFoundError` (404) when no such incident exists.
+        Raises:  `NotFoundError` (404) when no such incident exists;
+                 `AuthorisationError` (403) when the caller may not change it.
         """
-        incident = self._incidents.get(incident_id)
-        if incident is None:
-            raise self._not_found(incident_id)
+        incident = self._changeable(incident_id, caller)
         previous_severity = incident.severity
         updated = self._incidents.update(incident, {"severity": new_severity})
         if new_severity in _ESCALATION_SEVERITIES and new_severity != previous_severity:
-            self._emit_escalated(updated, previous_severity, correlation_id)
+            self._emit_escalated(
+                updated, previous_severity, caller.sub, correlation_id
+            )
         return updated
 
     def delete(self, incident_id: int) -> None:
@@ -150,18 +165,24 @@ class IncidentService:
         Output:  None.
         Raises:  `NotFoundError` (404) when no such incident exists.
         """
-        incident = self._incidents.get(incident_id)
-        if incident is None:
-            raise self._not_found(incident_id)
-        self._incidents.delete(incident)
+        self._incidents.delete(self.get(incident_id))
 
-    def _not_found(self, incident_id: int) -> NotFoundError:
-        """Purpose: the one NotFoundError shape this service raises.
-        Inputs: incident_id. Output: the error, not yet raised."""
-        return NotFoundError(
-            f"No incident with id {incident_id}.",
-            {"field": "incident_id", "value": incident_id},
-        )
+    def _changeable(self, incident_id: int, caller: TokenClaims) -> Incident:
+        """
+        Purpose: fetch an incident the caller is allowed to change. Analysts and
+                 admins may change any; a guest only the ones they reported.
+        Inputs:  incident_id - the incident's primary key. caller - who is asking.
+        Output:  the `Incident`.
+        Raises:  `NotFoundError` (404); `AuthorisationError` (403).
+        """
+        incident = self.get(incident_id)
+        owns_it = incident.reported_by == caller.sub
+        if not owns_it and not role_allows(caller.role, Permission.CHANGE_ANY_INCIDENT):
+            raise AuthorisationError(
+                "Your role may only change incidents you reported yourself.",
+                {"incident_id": incident_id, "role": caller.role},
+            )
+        return incident
 
     def _emit_created(self, incident: Incident, correlation_id: str) -> None:
         """
@@ -190,12 +211,17 @@ class IncidentService:
         )
 
     def _emit_escalated(
-        self, incident: Incident, previous_severity: str, correlation_id: str
+        self,
+        incident: Incident,
+        previous_severity: str,
+        changed_by: str,
+        correlation_id: str,
     ) -> None:
         """
         Purpose: emit `INCIDENT_ESCALATED`, Phase 2's escalation signal.
         Inputs:  incident - the incident after the severity change.
                  previous_severity - the severity it moved from.
+                 changed_by - the verified username of the caller.
                  correlation_id - the current request's id.
         Output:  None. One JSON line on the event stream.
         """
@@ -204,6 +230,7 @@ class IncidentService:
                 service_name=SERVICE_NAME,
                 event_type=EventType.INCIDENT_ESCALATED,
                 severity=Severity(incident.severity),
+                user_id=changed_by,
                 endpoint=f"{INCIDENTS_ENDPOINT}/{incident.id}/severity",
                 http_method="PATCH",
                 status_code=200,

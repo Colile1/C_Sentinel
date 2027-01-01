@@ -18,14 +18,12 @@ Built at build step 5.
 | `app/models.py` | `User` — id, username, email, `password_hash`, role, `is_active`, `created_at` |
 | `app/schemas.py` | `LoginRequest`, `TokenResponse`, `UserCreate`, `UserRead`, `VerifyResponse` |
 | `app/repositories/user_repository.py` | `get_by_username(username) -> User \| None`, `create(user) -> User`, `list_users() -> list[User]`. SQLAlchemy lives here and nowhere else in the service |
-| `app/services/password_service.py` | `hash_password(plain) -> str`, `verify_password(plain, hashed) -> bool`. Bcrypt directly, not passlib (D-05). Enforces the 8-character minimum and refuses — rather than silently truncating — anything past bcrypt's 72-byte limit. Pure; no database, no HTTP |
-| `app/services/token_service.py` | `issue_token(...) -> str`, `decode_token(token) -> TokenClaims`. HS256, claims `sub`, `role`, `iss`, `iat`, `exp`. `iss` is fixed at `sentinel-ir-auth` because Kong looks its signing credential up by that claim (D-10), and `decode_token` verifies it. Expiry comes from settings, never hardcoded. Pure, with an injectable clock so expiry is tested without waiting |
-| `app/services/auth_service.py` | `authenticate(...) -> (token, role, expires_in)` and `verify(token)` — the security-critical path: look up, verify, emit `AUTH_SUCCESS` or `AUTH_FAILED`, return a token or raise `AuthenticationError`. The event is emitted on *both* paths. Imports no FastAPI, so it is tested against a fake repository with no database |
+| `app/services/password_service.py` | `hash_password(plain) -> str`, `verify_password(plain, hashed) -> bool`, and `spend_password_check(plain)`, which does the same work for a login that has no account to check, so response time does not reveal who exists. Bcrypt directly, not passlib (D-05). Enforces the 8-character minimum and refuses — rather than silently truncating — anything past bcrypt's 72-byte limit. Pure; no database, no HTTP |
+| `app/services/auth_service.py` | `authenticate(...) -> (token, role, expires_in)` — the security-critical path: look up, verify, emit `AUTH_SUCCESS` or `AUTH_FAILED`, return a token or raise `AuthenticationError`. The event is emitted on *both* paths. Imports no FastAPI, so it is tested against a fake repository with no database |
 | `app/services/user_admin_service.py` | `create_user(...)` and `list_users()`. Split from `auth_service.py`: proving who someone is and administering who exists are two jobs, and the file was over the size limit doing both |
 | `app/routers/auth_router.py` | `POST /api/v1/auth/login`, `GET /api/v1/auth/verify`, `POST /api/v1/auth/users` (admin only), `GET /api/v1/auth/users` (admin only) |
-| `app/routers/dependencies.py` | The FastAPI wiring the router depends on: the session, the `AuthService`, the bearer token off the header, the decoded claims, and `require_admin`. Keeps the router free of everything but HTTP |
+| `app/routers/dependencies.py` | The FastAPI wiring the router depends on: the session and the two services built on it. The token and role checks come from `common.auth`. Keeps the router free of everything but HTTP |
 | `tests/test_password_service.py` | Hash and verify round-trip; a wrong password fails |
-| `tests/test_token_service.py` | Claims are present and correct; an expired token is rejected; a tampered signature is rejected |
 | `tests/test_auth_service.py` | A failed login raises `AuthenticationError` **and** emits exactly one `AUTH_FAILED` event carrying the username, source IP and correlation ID; all three failure causes are indistinguishable to the client (D-11) |
 | `tests/test_user_repository.py` | Lookup, ordering, and the `ConflictError` a duplicate username raises, against real SQL on SQLite |
 | `tests/test_auth_router.py` | The HTTP contract: 401 shape, the 403 admin guard, and no response ever carrying a password hash |
@@ -42,9 +40,9 @@ The failed-login event is the input to Phase 2's Rule 1 (multiple failed logins)
 
 ## Roles
 
-Two, and only two: `admin` and `analyst`. The role is a column on `users`, is copied verbatim into
-the token's `role` claim, and is what `require_admin` and the gateway both read. `POST` and `GET`
-on `/api/v1/auth/users` are admin-only; a non-admin holding a valid token gets 403, not 401 — the
+An account is a `guest`, an `analyst` or an `admin`. The role is a column on `users`, is copied
+verbatim into the token's `role` claim, and is looked up in `libs/common/permissions.py`, the one
+table that says what each role may do. `POST` and `GET` on `/api/v1/auth/users` are admin-only; a non-admin holding a valid token gets 403, not 401 — the
 caller's identity was never in doubt, only their permission.
 
 Done when: a valid login returns a decodable token; a wrong password returns 401 and leaves exactly

@@ -37,6 +37,7 @@ from kg.loader.load_events import events as events_writes
 from kg.loader.load_events import with_stable_ids
 from kg.loader.load_security_knowledge import knowledge as knowledge_writes
 from kg.loader.load_topology import topology as topology_writes
+from kg.loader.status import mark_loaded
 from kg.loader.writes import Write, apply
 
 _SCHEMA_FILE = Path(__file__).resolve().parents[1] / "model" / "schema.cypher"
@@ -144,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
             for name, writes in sources:
                 count = apply(session, writes)
                 print(f"Applied {name}: {count}")
+            mark_loaded(session)
     except Exception as exc:  # noqa: BLE001 - report any driver failure plainly
         print(f"Load failed: {exc}", file=sys.stderr)
         return 1

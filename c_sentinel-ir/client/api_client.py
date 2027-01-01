@@ -193,18 +193,17 @@ class ApiClient:
         title: str,
         description: str,
         severity: str,
-        reported_by: str,
         asset_id: int,
     ) -> httpx.Response:
         """Purpose: raise an incident against an asset.
-        Inputs: the incident's fields. Output: the response."""
+        Inputs: the incident's fields; the reporter is whoever is logged in.
+        Output: the response."""
         return self._request(
             "POST", "/incidents", auth=True,
             json={
                 "title": title,
                 "description": description,
                 "severity": severity,
-                "reported_by": reported_by,
                 "asset_id": asset_id,
             },
         )

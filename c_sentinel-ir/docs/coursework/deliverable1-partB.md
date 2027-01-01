@@ -97,7 +97,7 @@ services hold separate databases (Pattern 1), and it was retrieved through the p
 
 ## 3. Architecture diagram
 
-![](architecture.png){width=6.5in}
+![](../diagrams/architecture.png){width=6.5in}
 
 **Figure 1.** Sentinel-IR architecture. The client reaches the system only through the Kong API
 Gateway, which routes to three FastAPI domain services. Each service owns one PostgreSQL database

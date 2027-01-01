@@ -56,7 +56,6 @@ def test_one_correlation_id_appears_in_all_three_service_logs(
             "title": "Correlation check",
             "description": "Driven by test_one_correlation_id_appears_in_all_three.",
             "severity": "LOW",
-            "reported_by": "integration-tests",
             "asset_id": seeded_asset_id,
         },
     )

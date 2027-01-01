@@ -16,6 +16,9 @@ such as MITRE ATT&CK techniques, controls and response procedures.
 | `loader/` | One loader per source, plus the orchestrator |
 | `cypher/` | The demonstrated queries and the graph service API |
 
+`live_graph.py` gives the live tests of `kg/` and `rag/` a freshly loaded graph. It clears the graph
+first, so it refuses any that is not on this machine.
+
 ## Why the Phase 1 design makes this cheap
 
 Every required node type already exists as a first-class thing in Phase 1: `User` from auth-service,

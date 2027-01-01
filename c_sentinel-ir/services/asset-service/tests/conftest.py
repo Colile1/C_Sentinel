@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.config import Settings  # noqa: E402
 from common.logging import EVENT_STREAM_LOGGER  # noqa: E402
 from common.service import create_service_app  # noqa: E402
+from common.tokens import issue_token  # noqa: E402
 
 from app.models import Asset, Base  # noqa: E402
 from app.repositories.asset_repository import AssetRepository  # noqa: E402
@@ -239,12 +240,31 @@ def db_session(session_factory):
 
 
 @pytest.fixture
-def api_client(session_factory, test_settings: Settings):
+def token_for(test_settings: Settings):
+    """Purpose: hand tests an Authorization header for any role.
+    Inputs: test_settings. Output: a callable `token_for(role, username=role)`."""
+
+    def _header(role: str, username: str | None = None) -> dict[str, str]:
+        """Purpose: one header. Inputs: role, username. Output: headers."""
+        token = issue_token(
+            username=username or role,
+            role=role,
+            secret=test_settings.jwt_secret,
+            algorithm=test_settings.jwt_algorithm,
+            expiry_minutes=5,
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    return _header
+
+
+@pytest.fixture
+def anon_client(session_factory, test_settings: Settings):
     """
     Purpose: the whole service over its real ASGI stack, with the database
              pointed at SQLite and Consul disabled.
     Inputs:  the fixtures.
-    Output:  a TestClient with an empty asset table.
+    Output:  a TestClient with an empty asset table and no credentials.
     """
     app = create_service_app(
         "asset-service", check_database=lambda: True, settings=test_settings
@@ -264,6 +284,14 @@ def api_client(session_factory, test_settings: Settings):
 
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def api_client(anon_client: TestClient, token_for) -> TestClient:
+    """Purpose: the same service, called by an admin.
+    Inputs: the fixtures. Output: a TestClient sending an admin token."""
+    anon_client.headers.update(token_for("admin"))
+    return anon_client
 
 
 @pytest.fixture

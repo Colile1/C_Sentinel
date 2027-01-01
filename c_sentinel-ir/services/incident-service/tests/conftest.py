@@ -31,13 +31,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.config import Settings  # noqa: E402
 from common.logging import EVENT_STREAM_LOGGER  # noqa: E402
 from common.service import create_service_app  # noqa: E402
+from common.tokens import issue_token  # noqa: E402
 
 from app.models import Base, Incident  # noqa: E402
 from app.repositories.incident_repository import IncidentRepository  # noqa: E402
-from app.routers.dependencies import (  # noqa: E402
-    get_incident_service,
-    get_service_settings,
-)
+from app.routers.dependencies import get_incident_service  # noqa: E402
 from app.routers.incident_router import router as incident_router  # noqa: E402
 from app.services.asset_gateway import AssetSummary  # noqa: E402
 from app.services.incident_service import IncidentService  # noqa: E402
@@ -266,13 +264,32 @@ def db_session(session_factory):
 
 
 @pytest.fixture
-def api_client(session_factory, test_settings: Settings):
+def token_for(test_settings: Settings):
+    """Purpose: hand tests an Authorization header for any role.
+    Inputs: test_settings. Output: a callable `token_for(role, username=role)`."""
+
+    def _header(role: str, username: str | None = None) -> dict[str, str]:
+        """Purpose: one header. Inputs: role, username. Output: headers."""
+        token = issue_token(
+            username=username or role,
+            role=role,
+            secret=test_settings.jwt_secret,
+            algorithm=test_settings.jwt_algorithm,
+            expiry_minutes=5,
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    return _header
+
+
+@pytest.fixture
+def anon_client(session_factory, test_settings: Settings):
     """
     Purpose: the whole service over its real ASGI stack, with the database
              pointed at SQLite, Consul disabled and the asset lookup faked so
              no test needs a network.
     Inputs:  the fixtures.
-    Output:  a TestClient with an empty incident table.
+    Output:  a TestClient with an empty incident table and no credentials.
     """
     app = create_service_app(
         "incident-service", check_database=lambda: True, settings=test_settings
@@ -291,10 +308,17 @@ def api_client(session_factory, test_settings: Settings):
             request_session.close()
 
     app.dependency_overrides[get_incident_service] = _override_service
-    app.dependency_overrides[get_service_settings] = lambda: test_settings
 
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def api_client(anon_client: TestClient, token_for) -> TestClient:
+    """Purpose: the same service, called by an admin.
+    Inputs: the fixtures. Output: a TestClient sending an admin token."""
+    anon_client.headers.update(token_for("admin"))
+    return anon_client
 
 
 @pytest.fixture

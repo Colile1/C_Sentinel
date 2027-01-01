@@ -4,7 +4,8 @@ asset_router.py - the five HTTP endpoints asset-service publishes.
 HTTP only: parse the request, delegate to `AssetService`, shape the response.
 No business logic and no error handling live here - a typed error raised below
 becomes its status code in `install_error_handlers`, which is the one place
-that mapping is written.
+that mapping is written. Each route names the permission it needs; which roles
+hold it is decided in `common.permissions`.
 
 Author: Colile
 """
@@ -15,14 +16,26 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
+from common.auth import require_permission
+from common.permissions import Permission
+
 from app.routers.dependencies import get_asset_service, get_request_correlation_id
 from app.schemas import AssetCreate, AssetRead, AssetUpdate
 from app.services.asset_service import AssetService
 
 router = APIRouter(prefix="/api/v1/assets", tags=["assets"])
 
+_CAN_VIEW = [Depends(require_permission(Permission.VIEW))]
+_CAN_EDIT = [Depends(require_permission(Permission.EDIT_ASSETS))]
+_CAN_DELETE = [Depends(require_permission(Permission.DELETE))]
 
-@router.get("", response_model=list[AssetRead], summary="List assets")
+
+@router.get(
+    "",
+    response_model=list[AssetRead],
+    dependencies=_CAN_VIEW,
+    summary="List assets",
+)
 def list_assets(
     service: Annotated[AssetService, Depends(get_asset_service)],
     asset_type: Annotated[str | None, Query()] = None,
@@ -35,7 +48,12 @@ def list_assets(
     return [AssetRead.model_validate(asset) for asset in service.list(asset_type)]
 
 
-@router.get("/{asset_id}", response_model=AssetRead, summary="Get one asset")
+@router.get(
+    "/{asset_id}",
+    response_model=AssetRead,
+    dependencies=_CAN_VIEW,
+    summary="Get one asset",
+)
 def get_asset(
     asset_id: int,
     service: Annotated[AssetService, Depends(get_asset_service)],
@@ -56,6 +74,7 @@ def get_asset(
     "",
     response_model=AssetRead,
     status_code=status.HTTP_201_CREATED,
+    dependencies=_CAN_EDIT,
     summary="Register a new asset",
 )
 def create_asset(
@@ -70,7 +89,12 @@ def create_asset(
     return AssetRead.model_validate(service.create(payload))
 
 
-@router.put("/{asset_id}", response_model=AssetRead, summary="Update an asset")
+@router.put(
+    "/{asset_id}",
+    response_model=AssetRead,
+    dependencies=_CAN_EDIT,
+    summary="Update an asset",
+)
 def update_asset(
     asset_id: int,
     payload: AssetUpdate,
@@ -88,6 +112,7 @@ def update_asset(
 @router.delete(
     "/{asset_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_CAN_DELETE,
     summary="Remove an asset",
 )
 def delete_asset(

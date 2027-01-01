@@ -18,9 +18,11 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+import httpx
 from pydantic import BaseModel
 
 from common.config import Settings
+from common.errors import ValidationError
 from common.http_client import ResilientClient
 
 SERVICE_NAME = "incident-service"
@@ -75,16 +77,24 @@ def fetch_asset(
              marked unavailable when asset-service cannot be reached or the
              breaker is open - an incident is still creatable, just without a
              fresh name.
-    Raises:  `httpx.HTTPStatusError` when asset-service answers 404: the asset
+    Raises:  `ValidationError` (422) when asset-service answers 404: the asset
              genuinely does not exist, which is a real answer and not an
              outage, so it is never masked as a fallback.
     """
     client = _client_for(settings.asset_service_url, settings)
-    result = client.get(
-        f"/api/v1/assets/{asset_id}",
-        correlation_id=correlation_id,
-        fallback=lambda: _fallback(asset_id),
-    )
+    try:
+        result = client.get(
+            f"/api/v1/assets/{asset_id}",
+            correlation_id=correlation_id,
+            fallback=lambda: _fallback(asset_id),
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != httpx.codes.NOT_FOUND:
+            raise
+        raise ValidationError(
+            f"No asset with id {asset_id}.",
+            {"field": "asset_id", "value": asset_id},
+        ) from exc
     # `get` returns whichever came first: asset-service's decoded JSON body, or
     # the fallback's already-built summary when the call degraded. The two are
     # told apart by type rather than by re-checking the breaker, so the answer

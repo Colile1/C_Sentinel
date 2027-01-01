@@ -39,7 +39,8 @@ class Settings(BaseSettings):
     service_name: str = Field(description="Identity used in events, logs and Consul.")
     service_port: int = Field(default=8000, ge=1, le=65535)
     service_host: str = Field(
-        default="0.0.0.0", description="Bind address inside the container."
+        default="0.0.0.0",  # noqa: S104 - inside the container only
+        description="Bind address inside the container.",
     )
     advertise_host: str = Field(
         default="",
@@ -66,6 +67,14 @@ class Settings(BaseSettings):
     asset_service_url: str = Field(
         default="",
         description="Only incident-service sets this. Read via ResilientClient only.",
+    )
+
+    trusted_proxy_hosts: str = Field(
+        default="",
+        description=(
+            "Comma-separated names of the proxies whose X-Real-IP header is "
+            "believed. Empty trusts none, so a forged header is ignored."
+        ),
     )
 
     # Bootstrap admin — only auth-service reads these. A fresh auth_db has no
@@ -107,6 +116,12 @@ class Settings(BaseSettings):
         if len(value) < 16:
             raise ValueError("must be at least 16 characters")
         return value
+
+    @property
+    def trusted_proxy_host_list(self) -> tuple[str, ...]:
+        """Purpose: `trusted_proxy_hosts` as separate names.
+        Inputs: none. Output: the names, blanks dropped."""
+        return tuple(h.strip() for h in self.trusted_proxy_hosts.split(",") if h.strip())
 
     @property
     def registry_address(self) -> str:

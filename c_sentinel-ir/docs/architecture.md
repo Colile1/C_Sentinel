@@ -65,8 +65,8 @@ request and response bodies, is `docs/api.md`.
 
 Kong (`gateway/kong.yml`, DB-less/declarative) is the single public entry point on `localhost:8000`.
 It routes every `/api/v1/...` path to the owning service, terminates JWT validation for every
-protected route (a bad or missing token is rejected *at the gateway*, so an unauthenticated request
-never reaches a service process), enforces a 60 requests/minute rate limit, and stamps every
+protected route (a bad or missing token is rejected *at the gateway*, and each service checks the
+token again), enforces a rate limit of 60 requests/minute per address, and stamps every
 request and response with `X-Correlation-ID` via the correlation plugin. A single entry point
 matters more as services multiply because it is the one place authentication, rate limiting and
 request tracing can be enforced consistently — without it, each of the three services would need to

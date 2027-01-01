@@ -98,7 +98,6 @@ def main() -> int:
         title="Suspicious outbound traffic",
         description="Beaconing to an unfamiliar host observed from the asset.",
         severity="MEDIUM",
-        reported_by=ADMIN_USERNAME,
         asset_id=target["id"],
     )
     _line("Step 3 - create incident URL", client.url("/incidents"))

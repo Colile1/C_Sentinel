@@ -16,6 +16,8 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from common.permissions import Role as SharedRole
+
 
 # A deliberately loose check: something, an @, something, a dot, something.
 # Full RFC 5322 validation needs a library, and this field is an identifier
@@ -25,12 +27,14 @@ _EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 class Role(str, Enum):
     """
-    The two roles the system recognises. `admin` may manage users and delete
-    incidents; `analyst` is everything else. Copied verbatim into the JWT.
+    The roles an account can hold; `common.permissions` says what each may do.
+    Copied verbatim into the JWT. The table's fourth role, `service`, is missing
+    here on purpose: no account may be created with it.
     """
 
-    ADMIN = "admin"
-    ANALYST = "analyst"
+    ADMIN = SharedRole.ADMIN.value
+    ANALYST = SharedRole.ANALYST.value
+    GUEST = SharedRole.GUEST.value
 
 
 class LoginRequest(BaseModel):

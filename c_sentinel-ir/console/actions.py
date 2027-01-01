@@ -34,7 +34,7 @@ class Action:
     """
     Purpose: one runnable script - its id, how it is shown, what it needs.
     Inputs:  set in `ACTIONS` at module load.
-    Output:  `commands()` is the argv list run, in order, from PROJECT_ROOT.
+    Output:  `command()` is the argv run from PROJECT_ROOT.
     """
 
     id: str
@@ -43,17 +43,14 @@ class Action:
     group: str
     needs: str
     args: tuple[str, ...]
-    #: Extra argv tuples run after `args`, for an action that is several
-    #: commands - the unit tests run suite by suite (D-13).
-    more: tuple[tuple[str, ...], ...] = ()
 
-    def commands(self) -> list[list[str]]:
-        """Purpose: every argv to run. Inputs: none. Output: list of lists."""
-        return [[PYTHON, *args] for args in (self.args, *self.more)]
+    def command(self) -> list[str]:
+        """Purpose: the argv to run. Inputs: none. Output: list of str."""
+        return [PYTHON, *self.args]
 
     def display(self) -> str:
-        """Purpose: the commands as typed. Inputs: none. Output: str."""
-        return " && ".join("python " + " ".join(args) for args in (self.args, *self.more))
+        """Purpose: the command as typed. Inputs: none. Output: str."""
+        return "python " + " ".join(self.args)
 
 
 ACTIONS: tuple[Action, ...] = (
@@ -89,13 +86,8 @@ ACTIONS: tuple[Action, ...] = (
            "committed attack capture.",
            "Phase 2 demos", "Neo4j", ("scripts/run_security_workflow.py", "--skip-capture")),
     Action("unit-tests", "Run the unit tests",
-           "Every test that needs no containers, one suite at a time as decision "
-           "D-13 requires: libs and contracts, soc, kg, rag, console, then each "
-           "service.",
-           "Quality", "Nothing", ("-m", "pytest", "libs", "tests/contract"),
-           more=tuple(("-m", "pytest", suite) for suite in (
-               "soc", "kg", "rag", "console", "services/auth-service",
-               "services/incident-service", "services/asset-service"))),
+           "Every test that needs no containers, each suite in its own process.",
+           "Quality", "Nothing", ("scripts/run_tests.py",)),
 )
 
 _BY_ID = {action.id: action for action in ACTIONS}
@@ -133,18 +125,12 @@ def run_action(action_id: str) -> dict[str, object]:
     if action is None:
         raise NotFoundError(f"no action named {action_id!r}", {"action": action_id})
     started = time.monotonic()
-    exit_code, outputs = 0, []
-    for command in action.commands():
-        code, output = _run(command)
-        outputs.append(output)
-        exit_code = exit_code or code
-        if code == -1:
-            break
+    exit_code, output = _run(action.command())
     return {
         "id": action.id,
         "exitCode": exit_code,
         "seconds": round(time.monotonic() - started, 1),
-        "output": "\n".join(outputs),
+        "output": output,
     }
 
 

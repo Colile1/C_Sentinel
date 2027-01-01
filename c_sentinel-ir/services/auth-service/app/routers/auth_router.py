@@ -15,13 +15,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
+from common.auth import get_current_claims, require_permission
+from common.client_address import client_ip
+from common.permissions import Permission
+from common.tokens import TokenClaims
+
 from app.routers.dependencies import (
     get_auth_service,
-    get_bearer_token,
     get_request_correlation_id,
-    get_source_ip,
     get_user_admin_service,
-    require_admin,
 )
 from app.schemas import (
     LoginRequest,
@@ -31,7 +33,6 @@ from app.schemas import (
     VerifyResponse,
 )
 from app.services.auth_service import AuthService
-from app.services.token_service import TokenClaims
 from app.services.user_admin_service import UserAdminService
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -46,7 +47,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 def login(
     payload: LoginRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
-    source_ip: Annotated[str | None, Depends(get_source_ip)],
+    source_ip: Annotated[str | None, Depends(client_ip)],
     correlation_id: Annotated[str, Depends(get_request_correlation_id)],
 ) -> TokenResponse:
     """
@@ -71,16 +72,14 @@ def login(
     summary="Validate the current token and return its claims",
 )
 def verify(
-    token: Annotated[str, Depends(get_bearer_token)],
-    service: Annotated[AuthService, Depends(get_auth_service)],
+    claims: Annotated[TokenClaims, Depends(get_current_claims)],
 ) -> VerifyResponse:
     """
     Purpose: tell a client whether the token it holds is still good.
-    Inputs:  the bearer token from the Authorization header.
+    Inputs:  the claims of the token in the Authorization header.
     Output:  200 with the claims; 401 when the token is expired, tampered with
              or not issued by this service.
     """
-    claims = service.verify(token)
     return VerifyResponse(
         username=claims.sub,
         role=claims.role,
@@ -98,7 +97,7 @@ def verify(
 def create_user(
     payload: UserCreate,
     service: Annotated[UserAdminService, Depends(get_user_admin_service)],
-    _admin: Annotated[TokenClaims, Depends(require_admin)],
+    _admin: Annotated[TokenClaims, Depends(require_permission(Permission.MANAGE_USERS))],
 ) -> UserRead:
     """
     Purpose: register a new account.
@@ -122,7 +121,7 @@ def create_user(
 )
 def list_users(
     service: Annotated[UserAdminService, Depends(get_user_admin_service)],
-    _admin: Annotated[TokenClaims, Depends(require_admin)],
+    _admin: Annotated[TokenClaims, Depends(require_permission(Permission.MANAGE_USERS))],
 ) -> list[UserRead]:
     """
     Purpose: the admin view of every account.

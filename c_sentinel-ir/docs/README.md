@@ -10,7 +10,9 @@ Project documentation: architecture, API, patterns, the event schema, and the re
 | `console.md` | The operator console: how to run it, its architecture, the screen-to-feature map, the design decisions, how it was built and verified, and its limits |
 | `patterns.md` | The two claimed patterns: what each is, how it is implemented here, where the code lives, and how to see it working |
 | `specs/` | The original course specification PDFs, kept in-repo so the source of truth travels with the project |
-| `report/` | The written reports, one per phase. Phase 2 adds the rule catalogue, the RAG demonstration and the Phase 2 report |
+| `detection-rules.md` | The detection rules: what each one reads, when it fires, what it recommends |
+| `rag-demonstration.md` | Real question types and both refusals, each with its evidence and answer |
+| `coursework/` | The reports the project was first assessed on, kept as a record |
 | `diagrams/` | Diagram sources and exports |
 | `evidence/` | Screenshots and captures taken *during* the build, for the report and the video |
 
