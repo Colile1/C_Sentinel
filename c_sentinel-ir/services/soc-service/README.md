@@ -13,6 +13,10 @@ Direct port 8004, on this machine only. It is not routed through Kong. Its datab
 4. A firing that shares evidence with a known alert updates it. Otherwise it is a new alert.
 5. A second job, also every 5 seconds, writes what is new to Neo4j under the same alert IDs.
 
+Once an hour a third job deletes ordinary events that arrived more than 30 days ago, here and in the graph.
+Alerts, the events they cite, and the events that raised or escalated an incident are kept. Change the age with
+`EVENT_RETENTION_DAYS`; 0 keeps everything.
+
 ## Files
 
 | File | Responsibility |
@@ -26,8 +30,9 @@ Direct port 8004, on this machine only. It is not routed through Kong. Its datab
 | `app/services/detection_service.py` | Runs the rules, as of the second each new event happened. |
 | `app/services/alert_recorder.py` | Decides whether a firing is a new alert or one already known. |
 | `app/services/graph_service.py` | Loads the graph in small batches. |
+| `app/services/retention.py` | Deletes old events that nothing relies on. |
 | `app/services/health_watch.py` | Turns a Consul check that keeps failing into an event. |
-| `app/services/worker.py`, `app/services/background.py` | The timer, and the two jobs it runs. |
+| `app/services/worker.py`, `app/services/background.py` | The timer, and the jobs it runs. |
 | `app/routers/` | The event routes, and who may use them. |
 
 ## Routes
@@ -49,7 +54,7 @@ Direct port 8004, on this machine only. It is not routed through Kong. Its datab
 ## Limits
 
 - Run one copy. Two would both run the rules and could raise the same alert twice.
-- Events are kept for ever; nothing removes old ones yet.
+- Alerts and their evidence are never deleted.
 - It sends no events about itself, because each one it received would cause another.
 
 Tests: `python scripts/run_tests.py soc-service`. They need no container.
