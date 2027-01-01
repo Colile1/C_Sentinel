@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from common.events import SecurityEvent
 from kg.loader.load_events import INCIDENT_EVENT_TYPES, INCIDENT_WINDOW, events, incidents
-from kg.loader.load_security_knowledge import knowledge
+from kg.loader.load_security_knowledge import knowledge, rule_threat_links
 from kg.loader.load_topology import topology
 from kg.loader.main import apply_schema
 from kg.loader.status import mark_loaded
@@ -76,6 +76,7 @@ class GraphFeed:
         new_alerts = self._alerts.awaiting_graph(BATCH_SIZE)
         if new_alerts:
             apply(graph, events(*_stores([], [alert for alert, _ in new_alerts])))
+            apply(graph, rule_threat_links())
         if new_events or new_alerts:
             apply(graph, self._incident_writes(new_events, [alert for alert, _ in new_alerts]))
             self._alerts.mark_in_graph(new_alerts)

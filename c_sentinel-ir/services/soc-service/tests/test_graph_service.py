@@ -62,6 +62,9 @@ def test_the_graph_gets_the_databases_own_alert_ids(session, alerts, replay, gra
     stored = {alert.alert_id for alert in alerts.list()}
     assert set(graph.values("MERGE (a:Alert ", "alertId")) == stored
     assert len(graph.values("CREATED_ALERT", "eventId")) == 10
+    statements = [cypher for cypher, _ in graph.ran]
+    last_alert = max(n for n, text in enumerate(statements) if "MERGE (a:Alert " in text)
+    assert any("INDICATES" in text for text in statements[last_alert:])
 
 
 def test_nothing_is_loaded_twice(session, replay, graph, make_event):
