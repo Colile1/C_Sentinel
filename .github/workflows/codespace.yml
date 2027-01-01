@@ -1,0 +1,46 @@
+# codespace.yml - prove that the GitHub Codespaces container still works.
+#
+# It builds the container the way Codespaces does, which starts the whole stack
+# inside it, then asks the console whether every component is up. It is slow, so
+# it runs only when a file it depends on changes.
+#
+# Author: Colile
+
+name: Codespace
+
+on:
+  pull_request:
+    paths:
+      - .devcontainer/**
+      - .github/workflows/codespace.yml
+      - c_sentinel-ir/deploy/**
+      - c_sentinel-ir/scripts/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codespace-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEVCONTAINER: npx --yes @devcontainers/cli@0.93.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The last command run on opening prints the logins, so it is skipped here.
+      - run: $DEVCONTAINER up --workspace-folder . --skip-post-attach
+      - name: Every component answers
+        run: |
+          $DEVCONTAINER exec --workspace-folder . \
+            curl --silent --fail http://127.0.0.1:8010/console/api/status > status.json
+          jq -r '.components[] | "\(.name): \(.detail)"' status.json
+          jq -e '.total > 0 and .up == .total' status.json
+      - if: failure()
+        run: $DEVCONTAINER exec --workspace-folder . cat /tmp/sentinel-console.log
